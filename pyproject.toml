@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "b2t"
+version = "0.1.0"
+description = "Shared code for the CS584 brain-to-text decoding project"
+requires-python = ">=3.9"
+dependencies = ["numpy", "editdistance"]
+
+[tool.setuptools]
+packages = ["b2t"]
