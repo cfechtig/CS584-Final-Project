@@ -239,6 +239,18 @@
       "n_trials": 25
     }
   },
+  "by_lm_corpus_overlap": {
+    "in_lm_corpus": {
+      "wer": 0.2192513368983957,
+      "cer": 0.12699060841159657,
+      "n_trials": 389
+    },
+    "not_in_lm_corpus": {
+      "wer": 0.20872540633019676,
+      "cer": 0.11507413980649224,
+      "n_trials": 1037
+    }
+  },
   "nbest": {
     "oracle_wer": 0.19512969825304394,
     "gt_in_nbest": 0.3288920056100982,

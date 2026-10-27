@@ -23,10 +23,11 @@ from b2t.phonemes import greedy_ctc_decode  # noqa: E402
 
 
 def load_predictions(path: Path, refs: Path | None):
+    """Returns (refs, hyps, corpus, session, key) lists."""
     if path.suffix == ".jsonl":
         recs = [json.loads(l) for l in open(path) if l.strip()]
         return ([r["sentence"] for r in recs], [r["best"] for r in recs],
-                [r["corpus"] for r in recs], [r["session"] for r in recs])
+                [r["corpus"] for r in recs], [r["session"] for r in recs], [r["key"] for r in recs])
     if path.suffix == ".csv":
         import pandas as pd
         if refs is None:
@@ -34,7 +35,8 @@ def load_predictions(path: Path, refs: Path | None):
         hyps = pd.read_csv(path).sort_values("id")["text"].fillna("").tolist()
         m = LogitsFile(refs).meta
         assert len(hyps) == len(m["sentence"]), f"{len(hyps)} predictions vs {len(m['sentence'])} references"
-        return list(map(str, m["sentence"])), hyps, list(map(str, m["corpus"])), list(map(str, m["session"]))
+        return (list(map(str, m["sentence"])), hyps, list(map(str, m["corpus"])), list(map(str, m["session"])),
+                list(map(str, m["key"])))
     raise ValueError(f"unsupported file type: {path}")
 
 
@@ -63,19 +65,26 @@ def main():
     ap.add_argument("predictions", type=Path, help=".jsonl from ngram_decode.py, submission .csv, or logits .npz")
     ap.add_argument("--refs", type=Path, help="logits .npz providing references for a .csv")
     ap.add_argument("--save", help="write results/<NAME>.json")
+    ap.add_argument("--overlap", type=Path, nargs="?", const=paths.RESULTS_DIR / "owt2_val_overlap.json",
+                    help="also split WER by whether the sentence occurs in the LM corpus "
+                         "(default file: results/owt2_val_overlap.json, from scripts/lm_corpus.py)")
     args = ap.parse_args()
 
     if args.predictions.suffix == ".npz":
         result = phoneme_error_rate(args.predictions)
         print(f"Greedy PER: {100 * result['per_greedy']:.2f}% over {result['n_trials']} trials")
     else:
-        refs, hyps, corpus, session = load_predictions(args.predictions, args.refs)
+        refs, hyps, corpus, session, keys = load_predictions(args.predictions, args.refs)
         result = {
             "source": str(args.predictions),
             "overall": metrics.error_rates(refs, hyps),
             "by_corpus": metrics.breakdown(corpus, refs, hyps),
             "by_session": metrics.breakdown(session, refs, hyps),
         }
+        if args.overlap:
+            occ = json.loads(args.overlap.read_text())["occurrences_by_key"]
+            groups = ["in_lm_corpus" if occ[k] > 0 else "not_in_lm_corpus" for k in keys]
+            result["by_lm_corpus_overlap"] = metrics.breakdown(groups, refs, hyps)
         oracle = nbest_oracle(args.predictions)
         if oracle:
             result["nbest"] = oracle
@@ -87,6 +96,10 @@ def main():
         print("By corpus:")
         for g, r in result["by_corpus"].items():
             print(f"  {g:<20} WER {100 * r['wer']:6.2f}%  CER {100 * r['cer']:6.2f}%  n={r['n_trials']}")
+        if args.overlap:
+            print("By LM-corpus overlap:")
+            for g, r in result["by_lm_corpus_overlap"].items():
+                print(f"  {g:<20} WER {100 * r['wer']:6.2f}%  CER {100 * r['cer']:6.2f}%  n={r['n_trials']}")
 
     if args.save:
         paths.RESULTS_DIR.mkdir(exist_ok=True)

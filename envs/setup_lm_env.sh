@@ -31,8 +31,9 @@ pip install --upgrade pip
 pip install torch==1.13.1 redis==5.0.6 numpy==1.24.4 scipy==1.11.1 scikit-learn==1.6.1 tqdm==4.66.4 \
     g2p_en==2.1.0 omegaconf==2.3.0 huggingface-hub==0.23.4 transformers==4.40.0 tokenizers==0.19.1 \
     accelerate==0.33.0
-# ours (b2t.metrics / scripts/evaluate.py)
-pip install editdistance==0.8.1 pandas==2.2.3
+# ours (b2t.metrics / scripts/evaluate.py; zstandard + punkt for scripts/lm_corpus.py)
+pip install editdistance==0.8.1 pandas==2.2.3 zstandard==0.23.0
+python -c "import nltk; nltk.download('punkt_tab', quiet=True)"
 # 8-bit OPT (`ngram_decode.py --opt int8`). Upstream pins bitsandbytes 0.41.1 but never uses it, and that
 # version can't find torch's pip-installed CUDA runtime. 0.43.1 works with torch 1.13 (cu117) given
 # libcusparse and an LD_LIBRARY_PATH hook pointing at the pip-installed NVIDIA libs.

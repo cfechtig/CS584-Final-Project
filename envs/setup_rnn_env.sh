@@ -18,4 +18,5 @@ python -m pip install torch --index-url "$TORCH_INDEX"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python -m pip install -r "$REPO_ROOT/envs/requirements-rnn.txt"
 python -m pip install -e "$REPO_ROOT"
+python -m ipykernel install --user --name "$ENV_NAME" --display-name "Python ($ENV_NAME)"   # notebooks use this kernel
 python -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"

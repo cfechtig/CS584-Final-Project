@@ -11,10 +11,10 @@ h5py==3.13.0
 omegaconf==2.3.0
 editdistance==0.8.1
 jupyter==1.1.1
+huggingface-hub==0.33.1   # scripts/hf_baseline.py (prebuilt LMs, N-best files)
 # Uncomment for LLM work (experiment 2):
 # transformers==4.53.0
 # tokenizers==0.21.2
 # accelerate==1.8.1
-# huggingface-hub==0.33.1
 # peft
 # bitsandbytes==0.46.0

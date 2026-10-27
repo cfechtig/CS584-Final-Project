@@ -25,7 +25,8 @@ from b2t.ngram import NgramDecoder, load_opt  # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--logits", type=Path, required=True)
-    ap.add_argument("--lm", default="1gram", help="1gram | 3gram | 5gram | path to an LM folder")
+    ap.add_argument("--lm", default="1gram",
+                    help="1gram | 3gram | 5gram | name of a folder in data/ngram_lms/ | path to an LM folder")
     ap.add_argument("--opt", default="none", choices=["none", "fp16", "int8"], help="OPT-6.7B rescoring")
     ap.add_argument("--gpu-mem", default=None, help='cap OPT GPU memory and offload the rest to CPU, e.g. "10GiB"')
     ap.add_argument("--rescore", action="store_true", help="rescore lattice with unpruned G (5gram only)")
@@ -38,8 +39,11 @@ def main():
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
-    lm_path = paths.NGRAM_LMS.get(args.lm, Path(args.lm))
-    tag = args.lm + ("" if args.opt == "none" else f"_opt{'' if args.opt == 'fp16' else '-int8'}")
+    lm_path = paths.ngram_lm(args.lm)
+    if not (lm_path / "TLG.fst").exists():
+        sys.exit(f"No TLG.fst in {lm_path}")
+    tag = lm_path.name if args.lm not in paths.NGRAM_LMS else args.lm
+    tag +=("" if args.opt == "none" else f"_opt{'' if args.opt == 'fp16' else '-int8'}")
     out = args.out or paths.DECODES_DIR / f"{args.logits.stem}__{tag}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
 

@@ -8,6 +8,7 @@ Proposal: [`proposal/proposal.tex`](proposal/proposal.tex). Upstream code and pr
 ```
 b2t/                 shared Python package: paths, data loading, RNN inference, metrics, n-gram decoding
 scripts/             pipeline entry points (rnn_inference -> ngram_decode -> evaluate)
+notebooks/           explanatory notebooks (start with pipeline_walkthrough.ipynb)
 experiments/expN_*/  one folder per experiment: its own code, notebooks, README with how to reproduce
 results/             small metric summaries (JSON/CSV) that back numbers in the report. Committed.
 envs/                environment setup scripts
@@ -52,9 +53,20 @@ elsewhere? Set `B2T_DATA_DIR` (or `B2T_HDF5_DIR`, `B2T_RNN_MODEL_DIR`); see [`b2
 | env | for | OS | setup |
 |---|---|---|---|
 | `b2txt25` | RNN inference, evaluation, most experiment code | any | `bash envs/setup_rnn_env.sh` |
-| `b2txt25_lm` | WFST n-gram decoding (OPT rescoring supported, not yet used) | Linux / WSL2 | `sudo apt-get install -y build-essential cmake`, then `bash envs/setup_lm_env.sh` |
+| `b2txt25_lm` | WFST n-gram decoding + OPT-6.7B rescoring | Linux / WSL2 / Colab | `sudo apt-get install -y build-essential cmake`, then `bash envs/setup_lm_env.sh` |
 
-Only the person producing n-best lists needs `b2txt25_lm`. Everyone else works from cached files.
+Only people decoding new logits (Exp 3/4) need `b2txt25_lm` plus the prebuilt LM folder in
+`nejm-brain-to-text/data/ngram_lms/`. Rebuilding LMs additionally needs `bash envs/build_lm_tools.sh`.
+Exp 2 works from the published N-best files.
+
+**Baseline artifacts.** The val logits, every N-best decode, and the prebuilt baseline LM are on Hugging Face
+([`chafec/cs584-b2t-baseline`](https://huggingface.co/datasets/chafec/cs584-b2t-baseline), public). Fetch
+them into the right folders with:
+
+```bash
+python scripts/hf_baseline.py fetch        # logits + N-best decodes (~120 MB): enough for Exp 2
+python scripts/hf_baseline.py fetch --lm   # + baseline LM (2.1 GB): needed to decode new logits (Exp 3/4)
+```
 
 ## Pipeline
 
@@ -62,11 +74,11 @@ Only the person producing n-best lists needs `b2txt25_lm`. Everyone else works f
 # 1. RNN posteriors (b2txt25, ~1 min on GPU) -> outputs/logits/val.npz
 python scripts/rnn_inference.py --split val
 
-# 2. n-gram beam search (b2txt25_lm) -> outputs/decodes/val__1gram.jsonl
-python scripts/ngram_decode.py --logits outputs/logits/val.npz --lm 1gram
+# 2. n-gram beam search + OPT (b2txt25_lm) -> outputs/decodes/val__owt2_3gram_1pct_clean_p1e-8_opt-int8.jsonl
+python scripts/ngram_decode.py --logits outputs/logits/val.npz --lm owt2_3gram_1pct_clean_p1e-8 --opt int8
 
 # 3. score (either env) -> results/<name>.json
-python scripts/evaluate.py outputs/decodes/val__1gram.jsonl --save exp1_1gram
+python scripts/evaluate.py outputs/decodes/val__owt2_3gram_1pct_clean_p1e-8_opt-int8.jsonl --overlap --save <name>
 ```
 
 File formats:
@@ -84,10 +96,13 @@ The split is always **val** (1,426 trials, 41 sessions); test has no labels.
 |---|---|---|
 | RNN greedy, no LM | PER 10.18% | `scripts/rnn_inference.py` (upstream log: 10.10%) |
 | Upstream released predictions (`rnn_baseline_submission_file_valsplit.csv`) | 6.32% | `results/exp1_upstream_reference_csv.json` |
-| 1-gram WFST | 40.06% | `results/exp1_1gram.json` |
-| 1-gram WFST + OPT-6.7B (int8) | 21.14% | `results/exp1_1gram_opt-int8.json` |
+| uniform 1-gram WFST (ships with upstream) | 40.06% | `results/exp1_1gram.json` |
+| 3-gram WFST, OpenWebText2 1%, val sentences removed | 10.77% | `results/exp1_owt2_3gram_1pct_clean.json` |
+| **3-gram WFST (clean) + OPT-6.7B int8: the baseline for Exp 2–4** | **8.09%** | `results/exp1_owt2_3gram_1pct_clean_opt-int8.json` |
+| same, LM with paper-like val-sentence exposure ("as-is") | 7.69% | `results/exp1_owt2_3gram_1pct_asis_opt-int8.json` |
 
-See [`experiments/exp1_ngram_baselines`](experiments/exp1_ngram_baselines) for the n-gram rows.
+See [`experiments/exp1_ngram_baselines`](experiments/exp1_ngram_baselines) for why we use a proxy 3-gram,
+the val/LM-corpus overlap, resource needs, and how to decode your own logits with the baseline LM.
 
 ## Working conventions
 
@@ -100,9 +115,10 @@ See [`experiments/exp1_ngram_baselines`](experiments/exp1_ngram_baselines) for t
 - **Paths.** Never hard-code absolute paths; use `b2t.paths` or CLI arguments.
 - **Outputs vs results.** Large/regenerable files go in `outputs/` (ignored). Numbers that appear in
   the report go in `results/` as JSON/CSV, produced by a script, with the command in the experiment
-  README. Share big outputs (e.g. n-best lists) via the team Drive, not git.
+  README. Share big outputs (e.g. n-best lists) via the Hugging Face repo (`scripts/hf_baseline.py`), not git.
 - **Notebooks.** Fine for exploration; clear outputs before committing (`jupyter nbconvert --clear-output`).
-  Anything that produces a reported number should be a script.
+  Anything that produces a reported number should be a script. Exception: walkthroughs in `notebooks/`
+  keep their outputs so they can be read on GitHub without running. Use the `Python (b2txt25)` kernel.
 - **Randomness.** Seed anything stochastic (noise simulation, degradation) and record the seed in the
   output config.
 
