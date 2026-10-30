@@ -112,3 +112,69 @@ Our corpus is 1% of the paper's and is pruned 10× harder, and the paper likely 
 as-is LM the gap is 7.69% vs 6.32%. A larger slice (more buckets) or a 5-gram should close part of it, at
 the cost of a bigger TLG.fst. The N-best lists already contain much better sentences (oracle 3.2-3.6%),
 so most of the remaining error is in *choosing* from them, which is exactly what Experiment 2 targets.
+
+## LM-override metrics
+
+`b2t/override.py` measures how much the LM overrides the neural evidence (the proposal's Evaluation
+section). Each trial has three phoneme sequences: the truth labels R, the RNN's greedy no-LM output G, and
+the decoded sentence H, converted to phonemes with `g2p_en` (the same recipe as the dataset's labels).
+
+- **drift**: edits(G, H) / len(G), aggregated like WER. How much the decoder rewrote the RNN's output.
+- **helped / hurt / neutral**: per trial, whether H is closer to R than G was (helped), farther (hurt), or equal.
+  Word-perfect decodes use R as H, so alternate pronunciations don't count against them.
+- **fluency gain**: on trials with word errors, GPT-2 small's mean log-prob per token of the decoded sentence
+  minus that of the truth (nats/token; > 0 = the error made the sentence more fluent), with a seeded bootstrap
+  95% CI. The `random` row (random word sequences, where the LM can't legitimately help) is the override measure;
+  the `all` row covers every error trial and measures how natural a decoder's mistakes sound.
+- **by RNN confidence**: everything above split into quartiles of mean per-frame posterior entropy
+  (Q1 = most confident).
+
+```bash
+python scripts/evaluate.py outputs/decodes/<decode>.jsonl --overlap --override [path/to/logits.npz] --save <name>
+```
+
+`--override` defaults to `outputs/logits/val.npz`; Exp 3/4 pass the logits their decodes came from. The fluency
+check needs `transformers` (downloads GPT-2, ~500 MB); `--no-fluency` skips it.
+
+| decoder | WER | drift | helped | hurt | hurt Q1 / Q2 / Q3 / Q4 |
+|---|---|---|---|---|---|
+| uniform 1-gram | 40.06% | 8.58% | 21.0% | 43.1% | 44.3 / 41.0 / 43.3 / 44.0 |
+| uniform 1-gram + OPT int8 | 21.14% | 8.37% | 34.2% | 30.0% | 33.1 / 27.0 / 29.8 / 30.3 |
+| 3-gram clean | 10.77% | 8.53% | 50.1% | 11.9% | 10.1 / 10.7 / 13.5 / 13.4 |
+| **3-gram clean + OPT int8** | **8.09%** | **8.60%** | **55.1%** | **7.3%** | **5.0 / 6.2 / 8.1 / 9.8** |
+
+Fluency gain (nats/token, 95% CI; "more fluent" = share of error trials where the decode beats the truth):
+
+| decoder | Random error trials | n | more fluent | all error trials | n | more fluent |
+|---|---|---|---|---|---|---|
+| uniform 1-gram | +0.52 (+0.02, +0.97) | 39 | 66.7% | −2.44 (−2.52, −2.37) | 1343 | 3.9% |
+| uniform 1-gram + OPT int8 | +0.03 (−0.44, +0.55) | 35 | 57.1% | −1.77 (−1.85, −1.68) | 984 | 5.7% |
+| 3-gram clean | +0.91 (+0.32, +1.54) | 35 | 65.7% | −0.65 (−0.73, −0.57) | 556 | 20.5% |
+| **3-gram clean + OPT int8** | **+0.99 (+0.52, +1.48)** | **37** | **78.4%** | **−0.38 (−0.48, −0.28)** | **423** | **29.6%** |
+
+Metrics JSONs: `results/exp1_*_override.json`.
+
+- **Stronger LMs rewrite the same amount, but in a better direction.** Drift is ~8.5% for every decoder;
+  helped rises from 21% to 55% and hurt falls from 43% to 7%.
+- **Weaker signal, more rewriting.** For every decoder, drift rises about 3–4× from Q1 to Q4. With the 3-gram
+  decoders, hurt also rises (5.0% → 9.8% for the baseline); with the 1-gram it stays flat.
+- **The uniform 1-gram overrides by deleting words.** Its decodes are ~5.6% shorter than the references (3-gram:
+  within 0.1%), often dropping a short word the RNN clearly heard ("I hope to see you there" → "hope to sci
+  yew there"): every word costs the same under a uniform LM, so fewer words score better.
+- **On random-word trials, the 3-gram decoders make errors more fluent; the evidence is suggestive.** Their
+  mean gain is about +0.9 to +1.0 nats/token, against about 0 for 1-gram + OPT, but the CIs still overlap
+  slightly (3-gram + OPT: +0.52 to +1.48; 1-gram + OPT: −0.44 to +0.55). The
+  uniform 1-gram (+0.5) overlaps both, and with only ~37 trials per decoder this needs more random-word trials
+  (e.g. from the train split) to settle. A yes/no "more fluent" rate alone could not separate the decoders.
+- **Stronger LMs make mistakes that sound natural.** Across all error trials, errors are less fluent than the
+  truth for every decoder, but the gap shrinks steadily with LM strength (−2.44 → −0.38 nats/token), and the
+  share of errors that read *more* fluently than what was said grows from 4% to 30%. Better decoders make fewer
+  errors, but the ones left are plausible sentences, which are harder for a user or listener to catch.
+  (Each decoder's error trials differ, so this compares error quality, not the same trials.)
+
+**Conversion check (val):** converting the ground-truth sentences reproduces the dataset's phoneme labels
+exactly for 1,334 / 1,426 trials (93.5%). The differences are alternate dictionary pronunciations (e.g.
+"waited" `IH` vs `AH`), and only 1 trial differs in word boundaries. This adds a phoneme error floor of
+**0.34%** (`conversion_floor_per` in the report), small next to the RNN's 10.18% greedy PER. On the decoded
+side, at most 0.1% of words fall outside `g2p_en`'s dictionary (where it guesses a pronunciation), and excluding
+those trials changes no hurt rate by more than 0.1 points.

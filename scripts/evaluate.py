@@ -4,6 +4,7 @@
     python scripts/evaluate.py nejm-brain-to-text/model_training/rnn_baseline_submission_file_valsplit.csv \
         --refs outputs/logits/val.npz          # submission-format CSV (id,text), matched by row order
     python scripts/evaluate.py outputs/logits/val.npz   # greedy no-LM phoneme error rate only
+    python scripts/evaluate.py outputs/decodes/val__1gram.jsonl --override   # + LM-override metrics (b2t/override.py)
 
 Prints aggregate WER/CER with breakdowns by corpus and session; `--save NAME` writes results/NAME.json.
 Env: either.
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from b2t import metrics, paths  # noqa: E402
 from b2t.logits_io import LogitsFile  # noqa: E402
+from b2t.override import override_report  # noqa: E402
 from b2t.phonemes import greedy_ctc_decode  # noqa: E402
 
 
@@ -68,6 +70,11 @@ def main():
     ap.add_argument("--overlap", type=Path, nargs="?", const=paths.RESULTS_DIR / "owt2_val_overlap.json",
                     help="also split WER by whether the sentence occurs in the LM corpus "
                          "(default file: results/owt2_val_overlap.json, from scripts/lm_corpus.py)")
+    ap.add_argument("--override", type=Path, nargs="?", const=paths.LOGITS_DIR / "val.npz",
+                    help="also compute LM-override metrics against these RNN logits "
+                         "(default file: outputs/logits/val.npz; see b2t/override.py)")
+    ap.add_argument("--no-fluency", action="store_true",
+                    help="with --override: skip the GPT-2 fluency check on Random trials (faster)")
     args = ap.parse_args()
 
     if args.predictions.suffix == ".npz":
@@ -85,6 +92,10 @@ def main():
             occ = json.loads(args.overlap.read_text())["occurrences_by_key"]
             groups = ["in_lm_corpus" if occ[k] > 0 else "not_in_lm_corpus" for k in keys]
             result["by_lm_corpus_overlap"] = metrics.breakdown(groups, refs, hyps)
+        if args.override:
+            records = [dict(key=k, corpus=c, sentence=r, best=h)
+                       for k, c, r, h in zip(keys, corpus, refs, hyps)]
+            result["override"] = override_report(records, LogitsFile(args.override), fluency=not args.no_fluency)
         oracle = nbest_oracle(args.predictions)
         if oracle:
             result["nbest"] = oracle
@@ -100,6 +111,19 @@ def main():
             print("By LM-corpus overlap:")
             for g, r in result["by_lm_corpus_overlap"].items():
                 print(f"  {g:<20} WER {100 * r['wer']:6.2f}%  CER {100 * r['cer']:6.2f}%  n={r['n_trials']}")
+        if args.override:
+            ov = result["override"]
+            o = ov["overall"]
+            print(f"LM override: drift {100 * o['drift']:.2f}%   helped {100 * o['helped_rate']:.1f}%   "
+                  f"hurt {100 * o['hurt_rate']:.1f}%   (conversion floor {100 * ov['conversion_floor_per']:.2f}%)")
+            print("By RNN-confidence quartile (Q1 = most confident):")
+            for q, r in ov["by_entropy_quartile"].items():
+                print(f"  {q}  WER {100 * r['wer']:6.2f}%  drift {100 * r['drift']:6.2f}%  "
+                      f"hurt {100 * r['hurt_rate']:5.1f}%  n={r['n_trials']}")
+            for name, f in ov.get("fluency", {}).items():
+                print(f"Fluency gain, {name} error trials: {f['mean_gain']:+.3f} nats/token "
+                      f"(95% CI {f['ci95'][0]:+.3f} to {f['ci95'][1]:+.3f}), "
+                      f"more fluent than truth {100 * f['more_fluent_rate']:.1f}%, n={f['n_trials']}")
 
     if args.save:
         paths.RESULTS_DIR.mkdir(exist_ok=True)
