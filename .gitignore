@@ -40,3 +40,6 @@ wandb/
 Thumbs.db
 .vscode/
 .idea/
+
+# Built report PDFs (build with tectonic; see README "Reports")
+/midterm/midterm.pdf

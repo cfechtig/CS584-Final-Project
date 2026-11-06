@@ -1,0 +1,208 @@
+\documentclass{article}
+
+\usepackage[preprint]{neurips_2024}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts,amsmath}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{multirow}
+
+% ---------------------------------------------------------------------------
+% Placeholders for teammates. \fillin{Name}{what goes here} renders in red so
+% nothing unfinished slips into the submitted PDF. Search for "\fillin" to find
+% every open slot. Set \showfillinsfalse to hide them for a draft read-through.
+% ---------------------------------------------------------------------------
+\newif\ifshowfillins \showfillinstrue
+\newcommand{\fillin}[2]{\ifshowfillins\leavevmode{\color{red}\textbf{[#1 to fill:} #2\textbf{]}}\fi}
+
+\title{Phoneme-to-Text Decoding for Intracortical Speech Brain Computer Interfaces\\[2pt]
+\large Midterm Report}
+\author{%
+  Charlie Fechtig \quad Kenneth Mason \quad Smit Desai \quad Ivan Nilsen \\
+  CS 584: Natural Language Processing
+}
+\begin{document}
+\maketitle
+
+\section{Introduction}
+Speech brain-computer interfaces (BCIs) can allow people with paralysis to communicate by decoding attempted speech from implanted electrodes \citep{moses2021neuroprosthesis}. Modern systems use two stages: 1) a neural network maps motor-cortex activity to phoneme probabilities, and 2) a language-model (LM) decoder turns those probabilities into text \citep{willett2023high,card2024accurate}. Stage 2 is a noisy-channel decoding problem, like the decoding stage of automatic speech recognition (ASR), and it is where much recent progress has focused: in the Brain-to-Text '24 benchmark, the largest gains came from merging and rescoring decoder outputs with fine-tuned large language models, lowering word error rate (WER) from 9.7\% to 5.8\% \citep{willett2024benchmark}.
+
+A strong LM prior also carries a risk: it can produce fluent sentences the user never attempted, overriding the neural evidence. This risk likely grows as the neural signal weakens, e.g., as electrodes degrade over months of use. Similar concerns have been raised about non-invasive brain-to-text work, where evaluations sometimes measured the LM more than the brain signal \citep{jo2024eeg}. Using a public intracortical dataset and a pretrained neural decoder, we ask three questions. \textbf{Q1:} How do LM-based decoding strategies compare, and how often does each override the neural evidence? \textbf{Q2:} Can phoneme errors simulated from ground-truth transcripts stand in for real neural decoder output? \textbf{Q3:} How does reliance on the LM change as the neural signal degrades?
+
+\textbf{Background update.} The published decoder for this dataset \citep{card2024accurate} is a standard ASR-style pipeline: CTC posteriors \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting $N$-best list is rescored with OPT-6.7B \citep{zhang2022opt}. Reproducing this pipeline revealed two practical issues not discussed in the paper: the full 3-gram and 5-gram LMs need roughly 60\,GB and 300\,GB of RAM to decode, and about a quarter of the validation sentences occur verbatim in the LM's training corpus (Section~\ref{sec:data}). \fillin{Kenny, Ivan, Smit}{any literature you found while working on your experiments, e.g.\ for generative error correction, CTC posterior simulation, or electrode/array signal loss}
+
+\subsection{Progress so far}
+\textbf{Shared infrastructure and Experiment 1 (complete).} We have a team repository with the upstream code \citep{card2024accurate} pinned as a submodule and wrapped (not modified) by a shared Python package, so every experiment uses the same data loader, RNN inference, decoder, and metrics. The pretrained RNN reproduces the published greedy phoneme error rate (10.18\% vs.\ 10.10\% upstream). We rebuilt the published n-gram LM at 1\% scale, measured and controlled for overlap between the validation sentences and the LM corpus, and decoded the validation split with four LM configurations, with and without OPT rescoring. All validation logits, scored $N$-best lists, and the baseline LM are published on Hugging Face so that Experiments~2--4 can start from the cached posteriors and $N$-best lists instead of re-running the expensive steps.
+
+\textbf{Main findings so far (Experiment 1).} (i) LM strength matters most: replacing the shipped uniform unigram with our 3-gram cuts WER from 40.06\% to 10.77\%, and OPT rescoring lowers it further to 8.09\%. (ii) The $N$-best lists already contain much better sentences (oracle WER 3.62\%), which motivates Experiment~2's focus on selecting from or correcting them. (iii) LM training-set overlap is measurable: an LM that has seen the validation sentences scores 0.4 points lower overall, entirely from the overlapping trials. (iv) On random word sequences, where context cannot help, no decoder gets below 40\% WER, and the strongest system (the authors' released predictions) is the worst of the 3-gram-or-better systems on this subset (45.0\%).
+
+\textbf{Experiments 2--4 and LM-override metrics (in progress).}
+\fillin{Ivan}{status of Experiment 2 (LLM decoding): milestones reached, branch \texttt{exp\_N2}}
+\fillin{Kenny}{status of the LM-override metrics (merged in PR \#1) and of Experiment 3, if applicable}
+\fillin{Smit}{status of Experiment 4 (simulated electrode degradation)}
+
+\subsection{Challenges}
+\textbf{LM memory.} The paper's 3-gram and 5-gram decoding graphs need about 60\,GB and 300\,GB of RAM, more than any team member has. The 1-gram that ships with the code fits, but we found it is \emph{uniform}: every word in the 125k vocabulary gets the same probability, so it cannot prefer ``you'' over ``ewe'' and is not a meaningful baseline (40.06\% WER). We addressed this by rebuilding the paper's LM on a 1\% random sample of the same corpus (Section~\ref{sec:proxy}); decoding with it needs about 5\,GB of RAM.
+
+\textbf{Test-set leakage into the LM.} 389 of the 1,426 validation sentences (27\%) appear verbatim in OpenWebText2, including all 80 sentences of the OpenWebText2 prompt set and 44 of 45 Harvard sentences. The paper's LM was trained on the full corpus, so its reported WER benefits from this exposure. We build a \emph{clean} LM with every occurrence removed (our default baseline) and an \emph{as-is} LM that re-inserts them at the corpus rate, and report WER separately on overlapping and non-overlapping trials.
+
+\textbf{Environment and hardware.} The Kaldi decoder is a compiled Linux extension, so decoding runs under WSL2 or Colab. Git's default line-ending conversion on Windows silently corrupts the LM's word list; the repository README documents the fix. OPT-6.7B in fp16 needs about 13.4\,GB of GPU memory, so we run it in 8-bit \citep{dettmers2022llmint8}, which fits in about 8\,GB and changes LLM scores slightly. Building the LM peaks at about 15\,GB of RAM.
+
+\fillin{Kenny, Ivan, Smit}{challenges in your experiments and how you addressed them or plan to}
+
+\section{Problem Formulation}
+Each trial pairs a recording of neural activity $x$ with the sentence $w$ the participant tried to say. The recording is a sequence of 20\,ms time steps with 512 features per step, measured from 256 electrodes. A pretrained recurrent neural network $f$, which we keep fixed, converts $x$ into $P = f(x)$: for every time step, a probability for each of 41 symbols (39 English phonemes, a word boundary, and a ``blank'' meaning no new sound) \citep{graves2006ctc}. Our task is to turn $P$ into text, a sequence-to-sequence problem. A decoder looks for the sentence that best balances two sources of evidence:
+\begin{equation}
+\hat{w} = \arg\max_{w} \; \underbrace{\log p(P \mid w)}_{\text{matches the neural output}} \; + \; \lambda \underbrace{\log p_{\mathrm{LM}}(w)}_{\text{is likely English}},
+\label{eq:map}
+\end{equation}
+where $\lambda$ sets how much the LM is trusted relative to the neural evidence.
+
+Searching all sentences is infeasible, so in practice decoding happens in two steps. A fast search with an n-gram LM first produces a shortlist of up to $N = 100$ likely sentences (the \emph{$N$-best list}). A large LM then scores each candidate, and the decoder picks the one with the best weighted sum of neural, n-gram and LLM scores. Experiment~2 also tests \emph{generative correction}, in which an LLM reads the shortlist and writes a sentence that does not have to be on it.
+
+The three research questions change what the decoder receives: real RNN output $f(x)$ (Q1), simulated output $\tilde{P}$ built from the correct phonemes without using the RNN (Q2), and RNN output $f(\tilde{x})$ on artificially degraded recordings $\tilde{x}$ (Q3).
+
+\textbf{Metrics.} Word error rate is the number of word substitutions, deletions and insertions needed to turn the decoded sentences into the true ones, divided by the number of true words (summed over all trials). Character (CER) and phoneme (PER) error rates are defined the same way. Two shortlist measures show where errors come from: the \emph{oracle WER} is the WER we would get by always picking the best candidate on the shortlist, and \emph{coverage} is the fraction of trials whose shortlist contains the exact true sentence. A low oracle WER with a higher actual WER means the right answer was found but not chosen.
+
+\fillin{Kenny / Smit}{definitions of $\tilde{P}$ and $\tilde{x}$ as implemented (e.g.\ noise model, electrode mask, parameters)} \fillin{Kenny}{definitions of the LM-override metrics}
+
+\section{Methods}
+\subsection{Shared pipeline}
+All experiments share one package (\texttt{b2t}) that wraps the upstream code without editing it:
+\begin{itemize}
+\item \textbf{Data.} A loader reads the per-session HDF5 files and returns trials with features, session, block, trial number, source corpus, sentence and phoneme labels. Every trial has a key \texttt{session/block/trial} that joins results across experiments.
+\item \textbf{RNN inference.} The pretrained model is a 5-layer GRU with a session-specific input layer, applied after Gaussian smoothing and patching (14 frames, stride 4), exactly as in upstream evaluation. Its inference function accepts a \texttt{transform} hook so Experiment~4 can modify the neural features without touching the model. Logits are stored per split in one compressed file with all trial metadata, and greedy CTC decoding gives the no-LM phoneme output.
+\item \textbf{Decoding.} An in-process wrapper of the upstream WFST decoder and OPT rescoring follows the upstream per-trial path (beam search, $N$-best augmentation, LLM rescoring) but returns the full $N$-best list (with neural, n-gram and LLM scores for every candidate) instead of only the top sentence, so Experiment~2 can rescore or correct it without running the decoder.
+\item \textbf{Evaluation.} One script scores logits (PER), decode files, or CSV predictions (WER, CER, oracle WER, coverage), broken down by corpus, session and LM-corpus overlap, and writes a JSON summary to \texttt{results/}. Every number in this report comes from one of these files.
+\end{itemize}
+Large artifacts (validation logits, all $N$-best lists, the baseline LM graph) are on a public Hugging Face dataset with a one-command fetch script, so teammates without a Linux machine or a large GPU can run Experiments~2 and~3. We chose to wrap rather than reimplement the upstream code so that our baselines are directly comparable to the published system.
+
+\subsection{WFST decoding and LLM rescoring}
+The first pass searches a single weighted finite-state transducer (WFST) \citep{mohri2002wfst} that combines the rule for collapsing frame-level RNN output into phonemes, a 125k-word pronunciation dictionary, and the n-gram LM. Because the LM is a separate component, we can swap it while keeping everything else fixed. We use the published decoder settings and keep up to 100 candidates per trial. In the second pass, OPT-6.7B \citep{zhang2022opt} scores each candidate, and the final score is $0.325\,s_{\text{neural}} + 0.45\,s_{\text{n-gram}} + 0.55\,s_{\text{OPT}}$, the published weights. We run OPT in 8-bit \citep{dettmers2022llmint8} instead of fp16 so it fits on an 8\,GB GPU.
+
+\subsection{Smaller proxy of the published LM}
+\label{sec:proxy}
+We build the LM the same way as the paper (same text source, text normalization, vocabulary, SRILM settings and graph construction) but train on a random 1\% sample of OpenWebText2 documents (95M words) and prune more aggressively (entropy pruning \citep{stolcke1998entropy} at $10^{-8}$ instead of $10^{-9}$). The resulting 3-gram (2.1\,GB graph) decodes the validation split in about 3 minutes on CPU with 5\,GB of RAM, or 11 minutes with OPT rescoring. As a check, rebuilding the shipped unigram with our scripts reproduces it exactly. For the \emph{clean} LM, every sentence that matches a validation sentence is removed from the training text; the \emph{as-is} LM adds those matches back at the 1\% sampling rate (at least one copy each) to approximate the exposure of the paper's full-corpus LM.
+
+\subsection{Experiments 2--4 and LM-override metrics}
+\fillin{Ivan}{Experiment 2 methods: models, rescoring and/or generative-correction setup, LoRA fine-tuning details, and why these choices suit the task}
+
+\fillin{Kenny}{LM-override metrics: definitions, implementation, and rationale}
+
+\fillin{Kenny (per proposal; update owner if changed)}{Experiment 3 methods: how simulated posteriors are built}
+
+\fillin{Smit}{Experiment 4 methods: electrode dropping and noise model, parameter ranges, calibration against real sessions}
+
+\section{Dataset and Experiments}
+\subsection{Data and preprocessing}
+\label{sec:data}
+We use the Brain-to-Text '25 release \citep{card2024accurate}: 10,948 sentences from one participant with ALS (T15), recorded over 45 sessions spanning 20 months from four 64-electrode arrays in speech motor cortex, with a pretrained RNN checkpoint. The test split has no labels, so all results are on the validation split: 1,426 trials from 41 sessions (2023-08-13 to 2025-04-13). By source corpus, validation contains 1,037 Switchboard sentences, 225 frequent-word sentences, 80 OpenWebText2 sentences, 45 Harvard sentences and 39 random word sequences. We do not preprocess the neural features beyond what the pretrained RNN expects (Gaussian smoothing and patching inside the model). Reference sentences are normalized before scoring as in upstream evaluation.
+
+For the LM, we stream the full OpenWebText2 corpus (29\,GB compressed) once, normalize every document, write a seeded 1\% sample of documents, and record how often each validation sentence occurs anywhere in the corpus. Overlap by corpus: 80/80 OpenWebText2, 44/45 Harvard, 239/1,037 Switchboard (mostly short lines such as ``of course''), 26/225 frequent-word, 0/39 random.
+
+\fillin{Kenny, Ivan, Smit}{any additional data or preprocessing for your experiments}
+
+\subsection{Experiment 1: n-gram baselines}
+Table~\ref{tab:exp1} compares the decoders on the validation split. Figure~\ref{fig:corpus} breaks WER down by sentence corpus and Figure~\ref{fig:session} by recording session.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 1 results on the validation split (1,426 trials). ``+ OPT'' = OPT-6.7B int8 rescoring. Oracle WER and coverage refer to the 100-best list. The last column splits WER by whether the trial's sentence occurs in OpenWebText2 ($n = 389$ / $1{,}037$). The released predictions are the validation output published by \citet{card2024accurate} (LM unknown, likely a 5-gram with OPT in fp16). The bold row is the baseline for Experiments 2--4.}
+\label{tab:exp1}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+System & WER (\%) & CER (\%) & Oracle WER (\%) & Coverage & WER in / not in \\
+\midrule
+RNN greedy, no LM & \multicolumn{5}{l}{PER 10.18\% (upstream log: 10.10\%)} \\
+\midrule
+Uniform 1-gram (shipped) & 40.06 & 19.66 & 19.51 & 33\% & 41.34 / 39.62 \\
+\quad + OPT & 21.14 & 11.82 & 19.51 & 33\% & 21.93 / 20.87 \\
+3-gram, clean & 10.77 & 6.96 & 3.62 & 84\% & 12.09 / 10.31 \\
+\quad \textbf{+ OPT (baseline)} & \textbf{8.09} & \textbf{5.38} & \textbf{3.62} & \textbf{84\%} & \textbf{9.26 / 7.68} \\
+3-gram, as-is & 10.06 & 6.51 & 3.20 & 86\% & 9.34 / 10.31 \\
+\quad + OPT & 7.69 & 5.12 & 3.20 & 86\% & 7.65 / 7.70 \\
+\midrule
+Released predictions & 6.32 & 4.24 & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/exp1_wer_by_corpus.pdf}
+\caption{Validation WER by sentence corpus. The LM helps least on Harvard sentences, which are unusual phrasings the clean LM has not seen, and not at all on random word sequences.}
+\label{fig:corpus}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/exp1_wer_by_session.pdf}
+\caption{Validation WER of the baseline (3-gram clean + OPT) by session. Each point is one session; marker area is proportional to its number of trials (9--50 trials per session).}
+\label{fig:session}
+\end{figure}
+
+\textbf{Overall performance and comparison.} The LM has the largest effect on WER. The uniform unigram turns a 10.18\% phoneme error rate into 40.06\% WER: with every word equally likely, the search cannot resolve homophones or segment words reliably. Our 3-gram reduces WER by a factor of almost four, to 10.77\%, and OPT rescoring removes another quarter of the errors, to 8.09\%. OPT helps the unigram decoder much more in relative terms (40.06\% to 21.14\%), but it cannot recover sentences that the unigram beam search never produced: that decoder's oracle WER is 19.51\% and only 33\% of its $N$-best lists contain the correct sentence.
+
+\textbf{Ablation: rescoring and LM size.} Reading Table~\ref{tab:exp1} as an ablation, removing OPT costs 2.7 WER points with the 3-gram and 18.9 with the unigram, and replacing the 3-gram with the unigram costs 13.1 points with OPT and 29.3 without. The remaining gap to the released predictions (8.09\% vs.\ 6.32\%, or 7.69\% vs.\ 6.32\% at matched corpus exposure) is consistent with our smaller, more heavily pruned LM and the paper's likely use of a 5-gram; a larger corpus slice or a 5-gram should close part of it, at the cost of a larger decoding graph.
+
+\textbf{Search vs.\ selection errors.} With the 3-gram, the correct sentence is in the 100-best list for 84\% of trials and the best hypothesis in each list has 3.62\% WER, less than half the 8.09\% the rescorer achieves. Most of the remaining error is therefore in \emph{choosing} among hypotheses, not in finding them, which is the part of the pipeline Experiment~2 targets.
+
+\textbf{Effect of LM-corpus overlap.} The clean and as-is LMs differ only in whether they saw the overlapping validation sentences. On the 1,037 non-overlapping trials they score the same (7.68\% vs.\ 7.70\% with OPT), and on the 389 overlapping trials the as-is LM is 1.6 points better (9.26\% vs.\ 7.65\%). Overlap is concentrated in particular corpora: with OPT, Harvard WER falls from 21.7\% (clean) to 17.2\% (as-is) and OpenWebText2 from 10.0\% to 7.1\%. We use the clean LM as the baseline so that later comparisons are not affected by memorized test sentences, and report the overlap split alongside WER.
+
+\textbf{Per-corpus behavior (Figure~\ref{fig:corpus}).} Frequent-word sentences are easiest (2.5\% WER with the baseline) and Switchboard, which makes up 73\% of the trials, sits close to the overall average (7.5\%). Random word sequences stay at 40--47\% WER for every decoder, close to the uniform unigram's 47.0\%, and the strongest systems are not better there: OPT rescoring moves our 3-gram from 40.0\% to 41.5\%, and the released predictions reach 45.0\%. Since an LM has no real context to use on random sequences, this subset is a useful test of LM override (Q1). With only 39 such trials, however, these differences are within noise.
+
+\textbf{Per-session behavior (Figure~\ref{fig:session}).} Baseline WER varies widely between sessions, from 0\% to 29.6\%. The highest values cluster in the last few sessions (2025), more than 500 days after the first validation session, and the correlation between session date and session WER is weak ($r = 0.30$, unweighted over 41 sessions). Each session contributes only 9--50 trials and sessions differ in corpus mix, so we do not yet attribute this to signal change; it is, however, relevant to Q3, and the late sessions are candidates for calibrating the simulated degradation against real drift.
+
+\subsection{LM-override metrics}
+\fillin{Kenny}{results of the LM-override metrics on the Experiment 1 decoders, with discussion}
+
+\subsection{Experiment 2: LLM decoding}
+\fillin{Ivan}{experiments and analyses run so far, results (tables/figures), and discussion}
+
+\subsection{Experiment 3: simulated posteriors}
+\fillin{Kenny (per proposal; update owner if changed)}{experiments and analyses run so far, results, and discussion}
+
+\subsection{Experiment 4: simulated electrode degradation}
+\fillin{Smit}{experiments and analyses run so far (electrode dropping, added noise), results, and discussion}
+
+\subsection{Plan for future experiments}
+\textbf{Experiment 1 and shared pipeline.} Experiment 1 is complete as a baseline. Remaining work is support: decoding new posteriors from Experiments~3 and~4 with the baseline LM, keeping the evaluation script in step with the metrics the other experiments add, and, time permitting, a larger LM slice or a 5-gram to narrow the gap to the published 6.32\%. We will also check whether the high-WER late sessions remain high after controlling for corpus mix, to inform the degradation calibration for Experiment~4.
+
+\fillin{Kenny, Ivan, Smit}{plans for your experiments through the final report}
+
+\section{Project Management}
+\begin{center}
+\small
+\begin{tabular}{@{}p{1.6cm}p{4.2cm}p{7cm}@{}}
+\toprule
+Member & Role & Contributions to date \\
+\midrule
+Charlie & Repo, data pipelines, baseline metrics (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean/as-is variants and the validation--corpus overlap analysis; all Experiment 1 decodes and results; public Hugging Face artifacts; pipeline walkthrough notebook; report scaffolding. \\
+Kenny & \fillin{Kenny}{role} & \fillin{Kenny}{contributions to date} \\
+Smit & \fillin{Smit}{role} & \fillin{Smit}{contributions to date} \\
+Ivan & \fillin{Ivan}{role} & \fillin{Ivan}{contributions to date} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Timeline.}
+\emph{Oct 10 (done):} repository, data loading, RNN inference, evaluation, first n-gram baselines.
+\emph{Oct 26 (done):} proxy 3-gram LM, OPT-rescored baseline, overlap analysis, Hugging Face artifacts.
+\fillin{Kenny, Ivan, Smit}{completed milestones and dates for your work}
+\emph{Nov 6:} midterm report.
+\emph{Nov 20:} results for Experiments 2--4. \fillin{All}{confirm or revise this date}
+\emph{Dec 11:} final report and presentation.
+
+\clearpage
+\small
+\bibliographystyle{plainnat}
+\bibliography{ref}
+\end{document}
