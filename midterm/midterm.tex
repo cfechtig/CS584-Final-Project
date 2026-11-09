@@ -35,7 +35,7 @@ Speech brain-computer interfaces (BCIs) can allow people with paralysis to commu
 
 A strong LM prior also carries a risk: it can produce fluent sentences the user never attempted, overriding the neural evidence. This risk likely grows as the neural signal weakens, e.g., as electrodes degrade over months of use. Similar concerns have been raised about non-invasive brain-to-text work, where evaluations sometimes measured the LM more than the brain signal \citep{jo2024eeg}. Using a public intracortical dataset and a pretrained neural decoder, we ask three questions. \textbf{Q1:} How do LM-based decoding strategies compare, and how often does each override the neural evidence? \textbf{Q2:} Can phoneme errors simulated from ground-truth transcripts stand in for real neural decoder output? \textbf{Q3:} How does reliance on the LM change as the neural signal degrades?
 
-\textbf{Background update.} The published decoder for this dataset \citep{card2024accurate} is a standard ASR-style pipeline: CTC posteriors \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting $N$-best list is rescored with OPT-6.7B \citep{zhang2022opt}. Reproducing this pipeline revealed two practical issues not discussed in the paper: the full 3-gram and 5-gram LMs need roughly 60\,GB and 300\,GB of RAM to decode, and about a quarter of the validation sentences occur verbatim in the LM's training corpus (Section~\ref{sec:data}). \fillin{Kenny, Ivan, Smit}{any literature you found while working on your experiments, e.g.\ for generative error correction, CTC posterior simulation, or electrode/array signal loss}
+\textbf{Background update.} The published decoder for this dataset \citep{card2024accurate} is a standard ASR-style pipeline: CTC posteriors \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting $N$-best list is rescored with OPT-6.7B \citep{zhang2022opt}. Reproducing this pipeline revealed two practical issues not discussed in the paper: the full 3-gram and 5-gram LMs need roughly 60\,GB and 300\,GB of RAM to decode, and about a quarter of the validation sentences occur verbatim in the LM's training corpus (Section~\ref{sec:data}). For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that measures how the LM's contribution changes as channels are lost in an intracortical speech decoder, which is what Q3 asks. \fillin{Kenny, Ivan}{any literature you found while working on your experiments, e.g.\ for generative error correction or CTC posterior simulation}
 
 \subsection{Progress so far}
 \textbf{Shared infrastructure and Experiment 1 (complete).} We have a team repository with the upstream code \citep{card2024accurate} pinned as a submodule and wrapped (not modified) by a shared Python package, so every experiment uses the same data loader, RNN inference, decoder, and metrics. The pretrained RNN reproduces the published greedy phoneme error rate (10.18\% vs.\ 10.10\% upstream). We rebuilt the published n-gram LM at 1\% scale, measured and controlled for overlap between the validation sentences and the LM corpus, and decoded the validation split with four LM configurations, with and without OPT rescoring. All validation logits, scored $N$-best lists, and the baseline LM are published on Hugging Face so that Experiments~2--4 can start from the cached posteriors and $N$-best lists instead of re-running the expensive steps.
@@ -45,7 +45,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 \textbf{Experiments 2--4 and LM-override metrics (in progress).}
 \fillin{Ivan}{status of Experiment 2 (LLM decoding): milestones reached, branch \texttt{exp\_N2}}
 \fillin{Kenny}{status of the LM-override metrics (merged in PR \#1) and of Experiment 3, if applicable}
-\fillin{Smit}{status of Experiment 4 (simulated electrode degradation)}
+\textbf{Experiment 4 (simulated electrode degradation).} We built the damage model and ran the frozen RNN on the full validation split under 70 damaged conditions: zeroed electrodes (random and whole-array) and weakened, noisy electrodes. Phoneme error rises from 10.19\% to 52.97\% when 192 of 256 randomly chosen electrodes are zeroed, but only to 19.43\% when the same electrodes are weakened and noisy. The arrays differ sharply in importance. The LM decoding of these damaged logits, which is what answers Q3, has not been run yet, and neither has calibration against real late sessions.
 
 \subsection{Challenges}
 \textbf{LM memory.} The paper's 3-gram and 5-gram decoding graphs need about 60\,GB and 300\,GB of RAM, more than any team member has. The 1-gram that ships with the code fits, but we found it is \emph{uniform}: every word in the 125k vocabulary gets the same probability, so it cannot prefer ``you'' over ``ewe'' and is not a meaningful baseline (40.06\% WER). We addressed this by rebuilding the paper's LM on a 1\% random sample of the same corpus (Section~\ref{sec:proxy}); decoding with it needs about 5\,GB of RAM.
@@ -54,7 +54,9 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Environment and hardware.} The Kaldi decoder is a compiled Linux extension, so decoding runs under WSL2 or Colab. Git's default line-ending conversion on Windows silently corrupts the LM's word list; the repository README documents the fix. OPT-6.7B in fp16 needs about 13.4\,GB of GPU memory, so we run it in 8-bit \citep{dettmers2022llmint8}, which fits in about 8\,GB and changes LLM scores slightly. Building the LM peaks at about 15\,GB of RAM.
 
-\fillin{Kenny, Ivan, Smit}{challenges in your experiments and how you addressed them or plan to}
+\textbf{Electrode degradation.} Scripted downloads of the dataset from Dryad are now blocked by a bot check, including the upstream download script, so we fetched the files through the signed storage links issued to a browser session and verified them against Dryad's SHA-256 digests. In the first clustered sweep, the failed array was chosen by random seed, and two of three seeds picked the same array, so two arrays were never tested; we reran the sweep with each array chosen explicitly and discarded the seeded runs. For the retrained decoder, upstream training and evaluation smooth the features with different padding and so produce different numbers of output frames, and training randomly trims the start of each trial; we built the frame labels with the training padding and disabled the trimming for both retrained models.
+
+\fillin{Kenny, Ivan}{challenges in your experiments and how you addressed them or plan to}
 
 \section{Problem Formulation}
 Each trial pairs a recording of neural activity $x$ with the sentence $w$ the participant tried to say. The recording is a sequence of 20\,ms time steps with 512 features per step, measured from 256 electrodes. A pretrained recurrent neural network $f$, which we keep fixed, converts $x$ into $P = f(x)$: for every time step, a probability for each of 41 symbols (39 English phonemes, a word boundary, and a ``blank'' meaning no new sound) \citep{graves2006ctc}. Our task is to turn $P$ into text, a sequence-to-sequence problem. A decoder looks for the sentence that best balances two sources of evidence:
@@ -70,7 +72,15 @@ The three research questions change what the decoder receives: real RNN output $
 
 \textbf{Metrics.} Word error rate is the number of word substitutions, deletions and insertions needed to turn the decoded sentences into the true ones, divided by the number of true words (summed over all trials). Character (CER) and phoneme (PER) error rates are defined the same way. Two shortlist measures show where errors come from: the \emph{oracle WER} is the WER we would get by always picking the best candidate on the shortlist, and \emph{coverage} is the fraction of trials whose shortlist contains the exact true sentence. A low oracle WER with a higher actual WER means the right answer was found but not chosen.
 
-\fillin{Kenny / Smit}{definitions of $\tilde{P}$ and $\tilde{x}$ as implemented (e.g.\ noise model, electrode mask, parameters)} \fillin{Kenny}{definitions of the LM-override metrics}
+\textbf{Degraded recordings.} Each electrode $k \in \{0,\dots,255\}$ owns two feature columns, $k$ (threshold crossings) and $k+256$ (spike-band power). Given a set $E$ of failed electrodes, let $C(E) = \{k, k+256 : k \in E\}$. The degraded recording $\tilde{x}$ equals $x$ outside $C(E)$, and for $c \in C(E)$,
+\begin{equation}
+\tilde{x}_{t,c} =
+\begin{cases}
+0 & \text{(zeroed)} \\
+\alpha\, x_{t,c} + \varepsilon_{t,c}, \quad \varepsilon_{t,c} \sim \mathcal{N}(0, \sigma^2) & \text{(weakened and noisy)}
+\end{cases}
+\end{equation}
+with $\alpha = 0.3$ and $\sigma = 0.5$. The features are already z-scored, so zero does not mean ``no signal'': it asserts exactly average activity. \fillin{Kenny}{definition of $\tilde{P}$ as implemented (e.g.\ noise model, parameters)} \fillin{Kenny}{definitions of the LM-override metrics}
 
 \section{Methods}
 \subsection{Shared pipeline}
@@ -97,7 +107,9 @@ We build the LM the same way as the paper (same text source, text normalization,
 
 \fillin{Kenny (per proposal; update owner if changed)}{Experiment 3 methods: how simulated posteriors are built}
 
-\fillin{Smit}{Experiment 4 methods: electrode dropping and noise model, parameter ranges, calibration against real sessions}
+\textbf{Experiment 4: simulated electrode degradation.} We apply the damage in Section~2 to the raw features of each validation trial, before the RNN's Gaussian smoothing, and run the frozen RNN at test time. We vary the number of failed electrodes $|E| \in \{8, 16, 32, 64, 96, 128, 192\}$ of 256. In \emph{random} mode, $E$ is a random subset, with three seeds per level. In \emph{clustered} mode, electrodes fail in order starting at a chosen array and continue into the next, for each of the four arrays. The failed set is fixed for the whole run, because a broken electrode stays broken across sentences, while the noise is drawn fresh for each trial. Damage at test time with a frozen network isolates what happens when a deployed decoder loses channels it depends on, and keeping the real recordings means the damage is the only thing that changes between conditions. We use clustered failures because a whole array can fail at once. We report greedy PER and mean posterior entropy, the latter as a first measure of confidence. The noisy condition is a single setting so far. Calibration against real sessions is planned, not done: we will tune the damage to match a late session's error rate, then check whether it also reproduces quantities we did not tune, namely the phoneme confusion pattern, posterior entropy and per-phoneme errors.
+
+As an exploratory extension, we retrained the decoder with cross-entropy (CE) to test whether a better-calibrated network degrades more honestly, following \citet{huang2026cocontrol}. CTC forced alignment with the frozen RNN gives each frame of the training and validation trials a label (9,498 trials aligned, none failed). We then trained a CE model and a matched CTC control with the upstream recipe (120,000 batches), changing only the loss and disabling random trimming in both.
 
 \section{Dataset and Experiments}
 \subsection{Data and preprocessing}
@@ -106,7 +118,9 @@ We use the Brain-to-Text '25 release \citep{card2024accurate}: 10,948 sentences 
 
 For the LM, we stream the full OpenWebText2 corpus (29\,GB compressed) once, normalize every document, write a seeded 1\% sample of documents, and record how often each validation sentence occurs anywhere in the corpus. Overlap by corpus: 80/80 OpenWebText2, 44/45 Harvard, 239/1,037 Switchboard (mostly short lines such as ``of course''), 26/225 frequent-word, 0/39 random.
 
-\fillin{Kenny, Ivan, Smit}{any additional data or preprocessing for your experiments}
+Experiment 4 uses the same 1,426 validation trials and adds no preprocessing beyond the damage itself; damage is applied across all 41 validation sessions rather than only early ones.
+
+\fillin{Kenny, Ivan}{any additional data or preprocessing for your experiments}
 
 \subsection{Experiment 1: n-gram baselines}
 Table~\ref{tab:exp1} compares the decoders on the validation split. Figure~\ref{fig:corpus} breaks WER down by sentence corpus and Figure~\ref{fig:session} by recording session.
@@ -171,12 +185,53 @@ Released predictions & 6.32 & 4.24 & -- & -- & -- \\
 \fillin{Kenny (per proposal; update owner if changed)}{experiments and analyses run so far, results, and discussion}
 
 \subsection{Experiment 4: simulated electrode degradation}
-\fillin{Smit}{experiments and analyses run so far (electrode dropping, added noise), results, and discussion}
+Table~\ref{tab:exp4} and Figure~\ref{fig:exp4curve} show validation PER as electrodes fail, and Figure~\ref{fig:exp4array} shows the per-array results. Our inference matches the shared pipeline on clean data (10.19\% vs.\ 10.18\%). These are phoneme errors from greedy decoding with no LM.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 4: validation PER (\%, 1,426 trials) by number of affected electrodes, chosen at random. Each value is the mean of three electrode sets. Clean baseline: 10.19\%. ``Noisy'' keeps 30\% of the signal and adds Gaussian noise ($\sigma = 0.5$).}
+\label{tab:exp4}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Electrodes affected (of 256) & 8 & 16 & 32 & 64 & 96 & 128 & 192 \\
+\midrule
+Zeroed & 10.83 & 11.46 & 12.48 & 16.86 & 20.62 & 27.20 & 52.97 \\
+Noisy & 10.51 & 10.76 & 11.16 & 12.73 & 13.57 & 15.06 & 19.43 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/exp4_degradation_curve.pdf}
+\caption{Validation PER against the number of affected electrodes. Lines are means over three random electrode sets; bands show the minimum and maximum.}
+\label{fig:exp4curve}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/exp4_per_array.pdf}
+\caption{Validation PER with one whole array zeroed (left) and with only one array left working (right). Arrays 0--3 are ventral 6v, area 4, 55b and dorsal 6v.}
+\label{fig:exp4array}
+\end{figure}
+
+\textbf{Dead electrodes.} Small losses are tolerated: zeroing 32 electrodes (12.5\%) costs about 2.3 points. Error then accelerates, reaching 27.20\% with half the electrodes gone and 52.97\% with a quarter left. Halving the electrodes multiplies PER by about 2.7. That is steeper than the roughly 1.75-fold increase implied by the electrode-count scaling of \citet{willett2023high}, whose models were retrained at each count. The comparison is only directional, since it uses WER from a different participant.
+
+\textbf{Noisy electrodes.} Weakened, noisy electrodes hurt far less than zeroed ones: 19.43\% against 52.97\% at 192 electrodes. The network still extracts useful signal from channels that keep only 30\% of their amplitude. This result holds for one setting of the noise model, and it does not yet separate lost information from the misleading effect of zeros; a pure-noise condition with no remaining signal will test that.
+
+\textbf{Ablation by array.} Array importance is very uneven. Losing dorsal 6v costs under one point (11.14\%), while losing area 4, ventral 6v or 55b gives 16.16\%, 25.64\% and 27.82\%. Random loss of 64 electrodes (16.86\%) falls within this range, so a single damage curve hides how much depends on where the failure occurs. With only one array left, ventral 6v alone gives 45.15\%, 55b 55.80\%, area 4 60.49\% and dorsal 6v 79.77\%.
+
+\textbf{Confidence.} Mean posterior entropy barely moves as error rises five-fold: 0.035 nats on clean data and 0.043--0.049 at 192 zeroed random electrodes. This is consistent with \citet{huang2026cocontrol}, but it is preliminary, because most frames are confidently blank and dominate the average.
+
+\textbf{Retrained decoders.} The matched CTC control reached 10.21\% best validation PER, close to the upstream 10.1\%, and the CE model reached 13.81\%, so CE is less accurate on clean data under this recipe. We have not yet tested either under damage, so we cannot yet say whether CE fails more gracefully.
 
 \subsection{Plan for future experiments}
 \textbf{Experiment 1 and shared pipeline.} Experiment 1 is complete as a baseline. Remaining work is support: decoding new posteriors from Experiments~3 and~4 with the baseline LM, keeping the evaluation script in step with the metrics the other experiments add, and, time permitting, a larger LM slice or a 5-gram to narrow the gap to the published 6.32\%. We will also check whether the high-WER late sessions remain high after controlling for corpus mix, to inform the degradation calibration for Experiment~4.
 
-\fillin{Kenny, Ivan, Smit}{plans for your experiments through the final report}
+\textbf{Experiment 4.} First, we will decode the damaged logits with the baseline LM and the other decoders, sweeping the LM weight $\lambda$ at each damage level to answer Q3 and applying the LM-override metrics, with random-word trials as the control (reported with confidence intervals, since $n = 39$). Second, we will add the remaining conditions: weakened signal without noise and pure noise. Third, we will calibrate the damage against real late sessions, replace mean entropy with calibration measures on non-blank frames, and compare the CE and CTC retrained decoders under the same damage. If time permits, we will test simple repairs of dead channels, such as regression from healthy channels.
+
+\fillin{Kenny, Ivan}{plans for your experiments through the final report}
 
 \section{Project Management}
 \begin{center}
@@ -187,7 +242,7 @@ Member & Role & Contributions to date \\
 \midrule
 Charlie & Repo, data pipelines, baseline metrics (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean/as-is variants and the validation--corpus overlap analysis; all Experiment 1 decodes and results; public Hugging Face artifacts; pipeline walkthrough notebook; report scaffolding. \\
 Kenny & \fillin{Kenny}{role} & \fillin{Kenny}{contributions to date} \\
-Smit & \fillin{Smit}{role} & \fillin{Smit}{contributions to date} \\
+Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster. \\
 Ivan & \fillin{Ivan}{role} & \fillin{Ivan}{contributions to date} \\
 \bottomrule
 \end{tabular}
@@ -196,7 +251,9 @@ Ivan & \fillin{Ivan}{role} & \fillin{Ivan}{contributions to date} \\
 \textbf{Timeline.}
 \emph{Oct 10 (done):} repository, data loading, RNN inference, evaluation, first n-gram baselines.
 \emph{Oct 26 (done):} proxy 3-gram LM, OPT-rescored baseline, overlap analysis, Hugging Face artifacts.
-\fillin{Kenny, Ivan, Smit}{completed milestones and dates for your work}
+\emph{Oct 28--29 (done):} Experiment 4 damage model and sweeps of zeroed and noisy electrodes.
+\emph{Nov 3 (done):} forced alignment and retraining of CE and CTC decoders.
+\fillin{Kenny, Ivan}{completed milestones and dates for your work}
 \emph{Nov 6:} midterm report.
 \emph{Nov 20:} results for Experiments 2--4. \fillin{All}{confirm or revise this date}
 \emph{Dec 11:} final report and presentation.
