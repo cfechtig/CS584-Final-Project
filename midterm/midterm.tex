@@ -35,7 +35,7 @@ Speech brain-computer interfaces (BCIs) can allow people with paralysis to commu
 
 A strong LM prior also carries a risk: it can produce fluent sentences the user never attempted, overriding the neural evidence. This risk likely grows as the neural signal weakens, e.g., as electrodes degrade over months of use. Similar concerns have been raised about non-invasive brain-to-text work, where evaluations sometimes measured the LM more than the brain signal \citep{jo2024eeg}. Using a public intracortical dataset and a pretrained neural decoder, we ask three questions. \textbf{Q1:} How do LM-based decoding strategies compare, and how often does each override the neural evidence? \textbf{Q2:} Can phoneme errors simulated from ground-truth transcripts stand in for real neural decoder output? \textbf{Q3:} How does reliance on the LM change as the neural signal degrades?
 
-\textbf{Background update.} The published decoder for this dataset \citep{card2024accurate} is a standard ASR-style pipeline: CTC posteriors \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting $N$-best list is rescored with OPT-6.7B \citep{zhang2022opt}. Reproducing this pipeline revealed two practical issues not discussed in the paper: the full 3-gram and 5-gram LMs need roughly 60\,GB and 300\,GB of RAM to decode, and about a quarter of the validation sentences occur verbatim in the LM's training corpus (Section~\ref{sec:data}). For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that measures how the LM's contribution changes as channels are lost in an intracortical speech decoder, which is what Q3 asks. \fillin{Ivan}{any literature you found while working on your experiments, e.g.\ for generative error correction or CTC posterior simulation}
+\textbf{Background update.} The published decoder for this dataset \citep{card2024accurate} is a standard ASR-style pipeline: CTC posteriors \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting $N$-best list is rescored with OPT-6.7B \citep{zhang2022opt}. Reproducing this pipeline revealed two practical issues not discussed in the paper: the full 3-gram and 5-gram LMs need roughly 60\,GB and 300\,GB of RAM to decode, and about a quarter of the validation sentences occur verbatim in the LM's training corpus (Section~\ref{sec:data}). For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that measures how the LM's contribution changes as channels are lost in an intracortical speech decoder, which is what Q3 asks. For fine tuning and Generative error corection in (Q2), beyond just rescoring, LoRA \citep{hu2022lora} is used as a tool to help train and further fine tune the selected LLM's.
 
 \subsection{Progress so far}
 \label{sec:progress}
@@ -44,7 +44,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 \textbf{Main findings so far (Experiment 1).} (i) LM strength matters most: replacing the shipped uniform unigram with our 3-gram cuts WER from 40.06\% to 10.77\%, and OPT rescoring lowers it further to 8.09\%. (ii) The $N$-best lists already contain much better sentences (oracle WER 3.62\%), which motivates Experiment~2's focus on selecting from or correcting them. (iii) LM training-set overlap is measurable: an LM that has seen the validation sentences scores 0.4 points lower overall, entirely from the overlapping trials. (iv) On random word sequences, where context cannot help, no decoder gets below 40\% WER, and the strongest system (the authors' released predictions) is the worst of the 3-gram-or-better systems on this subset (45.0\%).
 
 \textbf{Experiments 2--4 and LM-override metrics (in progress).}
-\fillin{Ivan}{status of Experiment 2 (LLM decoding): milestones reached, branch \texttt{exp\_N2}}
+\textbf{Experiment 2(LLM decoding and fine tuning)}
 \textbf{LM-override metrics (complete).} We added metrics that measure how far each decoder's output moves from the RNN's own phoneme output, and whether that change brings it closer to or farther from the truth (Section~\ref{sec:override}). Stronger LMs change the RNN's output about as much as weaker ones, but far more accurately; on random word sequences, however, their errors are more fluent than what the participant attempted.
 \textbf{Experiment 3 (simulated posteriors, not started).} Work begins after the midterm; the method and plan are below.
 \textbf{Experiment 4 (simulated electrode degradation).} We built the damage model and ran the frozen RNN on the full validation split under 70 damaged conditions: zeroed electrodes (random and whole-array) and weakened, noisy electrodes. Phoneme error rises from 10.19\% to 52.97\% when 192 of 256 randomly chosen electrodes are zeroed, but only to 19.43\% when the same electrodes are weakened and noisy. The arrays differ sharply in importance. The LM decoding of these damaged logits, which is what answers Q3, has not been run yet, and neither has calibration against real late sessions.
@@ -60,7 +60,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Comparing decoded text with phoneme evidence.} The override metrics need decoded sentences in the same phoneme form as the dataset's labels. Following the labels' recipe with the g2p\_en converter \citep{park2019g2pe} reproduces 93.5\% of the validation label sequences exactly (0.34\% PER overall). Because words with several pronunciations could make a word-perfect decode look like an error, word-perfect decodes use the labels directly.
 
-\fillin{Ivan}{challenges in your experiments and how you addressed them or plan to}
+\textbf{Re-scoring of decoded text with large models and applying LoRA.} Many LLM's, even comparatively small ones, similar to the first issue, use large amounts of memory to just simply run in a timely manner in the first place. So we are limited in what size LLM we can use to test re-scoring and test with LoRA. To solve this the plan is to use all standard gpt2 and opt transformers from huggingfaces up to gpt2 XL (1.5B params) and the opt up to the original opt6.7b (6.7B) which is on the edge of our hardware nearing 16gb's.
 
 \section{Problem Formulation}
 Each trial pairs a recording of neural activity $x$ with the sentence $w$ the participant tried to say. The recording is a sequence of 20\,ms time steps with 512 features per step, measured from 256 electrodes. A pretrained recurrent neural network $f$, which we keep fixed, converts $x$ into $P = f(x)$: for every time step, a probability for each of 41 symbols (39 English phonemes, a word boundary, and a ``blank'' meaning no new sound) \citep{graves2006ctc}. Our task is to turn $P$ into text, a sequence-to-sequence problem. A decoder looks for the sentence that best balances two sources of evidence:
@@ -114,7 +114,7 @@ The first pass searches a single weighted finite-state transducer (WFST) \citep{
 We build the LM the same way as the paper (same text source, text normalization, vocabulary, SRILM settings and graph construction) but train on a random 1\% sample of OpenWebText2 documents (95M words) and prune more aggressively (entropy pruning \citep{stolcke1998entropy} at $10^{-8}$ instead of $10^{-9}$). The resulting 3-gram (2.1\,GB graph) decodes the validation split in about 3 minutes on CPU with 5\,GB of RAM, or 11 minutes with OPT rescoring. As a check, rebuilding the shipped unigram with our scripts reproduces it exactly. For the \emph{clean} LM, every sentence that matches a validation sentence is removed from the training text; the \emph{as-is} LM adds those matches back at the 1\% sampling rate (at least one copy each) to approximate the exposure of the paper's full-corpus LM.
 
 \subsection{Experiments 2--4 and LM-override metrics}
-\fillin{Ivan}{Experiment 2 methods: models, rescoring and/or generative-correction setup, LoRA fine-tuning details, and why these choices suit the task}
+\textbf{Experiment 2: Re-scoring and fine tuning with LoRA.} Firstly 3-gram WFST (clean) + OPT-6.7B int8 shall be used as the baseline for comparison in terms for performance as a form of reference. Then for simple re-scoring we will use the 3-gram WFST, OpenWebText2 as the non OPT baseline and since it already has the acoustic score, ac, and ngram score, ngram, all that has to be done is just score it with a pretrained llm of choice. the slection of model will include the gpt-2 small to gpt-2 large and opt 0.125b to 6.7b. This large size of models over two different brands, not just differences in size will help better show the relation of model size versus word error rate. After Re-scoring, a fresh training and validation set must be made for LoRA from running the frozen RNN and baseline 3-gram decoding model non opt on the training data so it can fine tune the models that were just used. Once fine tuning is done, the tuned model will be run on 3-gram WFST, OpenWebText2. A nice bonus of LoRA is that it uses a minimal amount of memory for its training so it can be used on larger models to fine tune them even with our limited hardware. After LoRA is run and on the models and the statistic come back on WER etc. the models will be compared to eachother and the baseline for further analysis.
 
 \textbf{LM-override metrics.} The metrics are implemented in \texttt{b2t/override.py} and enabled with \texttt{evaluate.py --override}, so any experiment can report them from its logits and decode file. $g$ is the greedy CTC decoding of the cached logits, and decoded sentences are converted to phonemes with g2p\_en \citep{park2019g2pe} using the labels' text cleaning, stress removal and word-boundary rules. Fluency is scored with GPT-2 small \citep{radford2019language}, a model separate from the decoders' LMs, and reported as a mean with a seeded bootstrap 95\% CI \citep{efron1993bootstrap}. We report it separately on random word sequences, where context cannot help, so fluent errors there point to override, and on all trials with errors. Trials are also split into quartiles by the RNN's mean per-frame entropy, a measure of how confident it was on each trial.
 
@@ -133,7 +133,7 @@ For the LM, we stream the full OpenWebText2 corpus (29\,GB compressed) once, nor
 
 Experiment 4 uses the same 1,426 validation trials and adds no preprocessing beyond the damage itself; damage is applied across all 41 validation sessions rather than only early ones.
 
-\fillin{Ivan}{any additional data or preprocessing for your experiments}
+Experiment 2 uses 3-gram WFST (clean) + OPT-6.7B int8 as a baseline for performance comparison and 3-gram WFST, OpenWebText2 as the non OPT model to re-score and Run the LoRA tuned models on. A new training and Validation set must be constructed from the fixed RNN and fixed baseline 3-gram model in order to fine tune the models with LoRA.
 
 \subsection{Experiment 1: n-gram baselines}
 Table~\ref{tab:exp1} compares the decoders on the validation split. Figure~\ref{fig:corpus} breaks WER down by sentence corpus and Figure~\ref{fig:session} by recording session.
@@ -219,7 +219,7 @@ Uniform 1-gram & 40.06 & 8.58 & 21.0 & 43.1 & 44.3 & 44.0 & $+0.52$ {\scriptsize
 \textbf{Fluent errors.} On random word sequences, the errors of three of the four decoders are more fluent than what the participant attempted, with CIs above zero; the 1-gram with OPT is the exception. This agrees with the per-corpus result that stronger LMs do not help on random sequences (Figure~\ref{fig:corpus}). With 35--39 trials the CIs overlap, so this shows a bias, not a ranking of decoders. Across all trials with errors, the true sentence is usually more fluent than the error, but the gap shrinks as decoders improve ($-2.44$ to $-0.38$ nats/token).
 
 \subsection{Experiment 2: LLM decoding}
-\fillin{Ivan}{experiments and analyses run so far, results (tables/figures), and discussion}
+No significant progress, more time is needed to re-score on certain models and fine tune with LoRA; method is detailed in method section and plan is in plan for future.
 
 \subsection{Experiment 3: simulated posteriors}
 Not started yet; the method and plan are described in the Methods section and in the plan for future experiments.
@@ -271,11 +271,13 @@ Noisy & 10.51 & 10.76 & 11.16 & 12.73 & 13.57 & 15.06 & 19.43 \\
 
 \textbf{LM-override metrics.} We will report drift, helped and hurt alongside WER for the Experiment~2--4 systems, using each experiment's own posteriors.
 
+\textbf{Experiment 2.} In the coming weeks before Nov 20 re-scoring will be run on all models listed in the method as well as LoRA fine tuning being applied to them with further analysis being done on the result obtained. The effectiveness of LoRA will be studied/finalized as well as the relationship between model size and WER.
+
 \textbf{Experiment 3.} By the Nov 20 results date, we plan to build versions (a) and (b) of the simulator, match them to the real PER, and decode them with the Experiment~1 decoders; version (c) follows if time allows. Decoding needs Linux, so these runs will use Colab or a teammate's machine.
 
 \textbf{Experiment 4.} First, we will decode the damaged logits with the baseline LM and the other decoders, sweeping the LM weight $\lambda$ at each damage level to answer Q3 and applying the LM-override metrics, with random-word trials as the control (reported with confidence intervals, since $n = 39$). Second, we will add the remaining conditions: weakened signal without noise and pure noise. Third, we will calibrate the damage against real late sessions, replace mean entropy with calibration measures on non-blank frames, and compare the CE and CTC retrained decoders under the same damage. If time permits, we will test simple repairs of dead channels, such as regression from healthy channels.
 
-\fillin{Ivan}{plans for your experiments through the final report}
+
 
 \section{Project Management}
 \begin{center}
@@ -287,7 +289,7 @@ Member & Role & Contributions to date \\
 Charlie & Repo, data pipelines, baseline metrics (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean/as-is variants and the validation--corpus overlap analysis; all Experiment 1 decodes and results; public Hugging Face artifacts; pipeline walkthrough notebook; report scaffolding. \\
 Kenny & LM-override metrics; simulated posteriors (Exp.\ 3) & LM-override metrics (\texttt{b2t/override.py}, \texttt{evaluate.py --override}), validation of the sentence-to-phoneme conversion, and override results for the Experiment 1 decoders. \\
 Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster. \\
-Ivan & \fillin{Ivan}{role} & \fillin{Ivan}{contributions to date} \\
+Ivan & Model Re-scoring and LoRA fine tuning (Exp.\ 2) & Initial testing and setup with running LLM's to re-score baseline non opt 3-gram model to measure performance and adding LoRA requirements to enviroment and gauging its performance\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -297,9 +299,8 @@ Ivan & \fillin{Ivan}{role} & \fillin{Ivan}{contributions to date} \\
 \emph{Oct 26 (done):} proxy 3-gram LM, OPT-rescored baseline, overlap analysis, Hugging Face artifacts.
 \emph{Oct 28--29 (done):} Experiment 4 damage model and sweeps of zeroed and noisy electrodes.
 \emph{Nov 3 (done):} forced alignment and retraining of CE and CTC decoders; LM-override metrics merged, with results for all Experiment 1 decoders.
-\fillin{Ivan}{completed milestones and dates for your work}
 \emph{Nov 6:} midterm report.
-\emph{Nov 20:} results for Experiments 2--4. \fillin{All}{confirm or revise this date}
+\emph{Nov 20:} results for Experiments 2--4.
 \emph{Dec 11:} final report and presentation.
 
 \clearpage
