@@ -1,7 +1,10 @@
 """Experiment 3: simulated posteriors built from ground-truth phonemes, without the RNN.
 
 The simulator copies the RNN's error statistics, measured by aligning its greedy (no-LM) output with the
-labels: the substitution matrix for variant (b) and the insertion/deletion rates for variant (c).
+labels: the substitution matrix for variant (b) and the insertion/deletion rates for variant (c). Two
+optional fixes make the simulated errors behave more like the RNN's (both use aggregate statistics only):
+"recoverable" swaps keep the true phoneme close behind the wrong winner (`render(..., truth=...)`), and
+"clustered" errors give each trial a difficulty weight (`trial_weights`, `fit_clustering`).
 """
 from __future__ import annotations
 
@@ -42,29 +45,53 @@ def align(ref: Sequence[int], hyp: Sequence[int]) -> list[tuple[str, Optional[in
     return steps[::-1]
 
 
+def _token_starts(argmax: np.ndarray) -> list[int]:
+    """First frame of each token greedy CTC decoding emits (a non-blank run that starts a new symbol)."""
+    starts, prev = [], BLANK
+    for f, s in enumerate(argmax):
+        if s != BLANK and s != prev:
+            starts.append(f)
+        prev = s
+    return starts
+
+
 def error_stats(lf: LogitsFile) -> dict:
     """The RNN's greedy-vs-label errors over all trials in `lf`.
 
     `confusion[a, b]`: times label a came out as b (diagonal = correct). `deleted[a]`: times label a was
     dropped. `inserted[b]`: times b was output with no matching label. Rates are per label phoneme.
+    `trial_edits`: (edits, label length) per trial; `corpus`: each trial's corpus. `truth_score`: on each
+    substitution, the true phoneme's log-probability relative to the (wrong) winner at the token's first frame.
     """
     confusion = np.zeros((N_CLASSES, N_CLASSES), dtype=np.int64)
     deleted = np.zeros(N_CLASSES, dtype=np.int64)
     inserted = np.zeros(N_CLASSES, dtype=np.int64)
+    trial_edits, truth_score = [], []
     for i in range(len(lf)):
-        for op, r, h in align(lf.phoneme_ids(i), greedy_ctc_decode(lf[i])):
+        lp = _log_softmax(lf[i].astype(np.float64))
+        am = lp.argmax(axis=-1)
+        starts = _token_starts(am)
+        ref, n_err, j = lf.phoneme_ids(i), 0, 0
+        for op, r, h in align(ref, greedy_ctc_decode(lf[i])):
             if op in (MATCH, SUB):
                 confusion[r, h] += 1
+                if op == SUB:
+                    f = starts[j]
+                    truth_score.append(lp[f, r] - lp[f, h])
             elif op == DEL:
                 deleted[r] += 1
             else:
                 inserted[h] += 1
+            n_err += op != MATCH
+            j += op != DEL
+        trial_edits.append((n_err, len(ref)))
     n_ref = int(confusion.sum() + deleted.sum())
     n_sub = int(confusion.sum() - np.trace(confusion))
     n_del, n_ins = int(deleted.sum()), int(inserted.sum())
     return dict(confusion=confusion, deleted=deleted, inserted=inserted, n_ref=n_ref,
                 sub_rate=n_sub / n_ref, del_rate=n_del / n_ref, ins_rate=n_ins / n_ref,
-                per=(n_sub + n_del + n_ins) / n_ref)
+                per=(n_sub + n_del + n_ins) / n_ref, trial_edits=np.array(trial_edits),
+                corpus=np.array([str(c) for c in lf.meta["corpus"]]), truth_score=np.array(truth_score))
 
 
 def _log_softmax(z: np.ndarray) -> np.ndarray:
@@ -166,7 +193,8 @@ def uniform_partner(symbol: int, rng: np.random.Generator) -> int:
 
 
 def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Generator,
-           partner: Callable[[int, np.random.Generator], int] = uniform_partner) -> np.ndarray:
+           partner: Callable[[int, np.random.Generator], int] = uniform_partner,
+           truth: Optional[Sequence[int]] = None, truth_score: Optional[np.ndarray] = None) -> np.ndarray:
     """Phoneme ids (with '|' after each word) -> (T, 41) log-probabilities shaped like the RNN's output.
 
     Each word is a blank gap, then its phonemes back to back, then '|'. Run lengths and gap proportions are
@@ -174,6 +202,10 @@ def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Gen
     Every peak is confident whether or not the token is correct. As in the real output, each frame's runner-up
     is its nearest neighbor in time, with a strength drawn for that distance; a peak's third-best class is
     `partner(token)`. T exceeds n_frames only if the tokens cannot fit at one frame each.
+
+    Recoverable swaps: with `truth` (the uncorrupted tokens, same length) and `truth_score` (samples from
+    `error_stats`), every frame of a swapped token gives the true class a score drawn once per token from
+    `truth_score`, as the real RNN does when it is wrong. Without them, the truth gets no special score.
     """
     tokens = [int(t) for t in tokens]
     runs = [int(rng.choice(stats["sil_run"] if t == SIL else stats["phone_run"])) for t in tokens]
@@ -188,15 +220,18 @@ def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Gen
     extra = rng.multinomial(budget, np.array(weights) / sum(weights)) if tokens else [n_frames, 0]
     gaps = [extra[0]] + [1 + e for e in extra[1:-1]] + [extra[-1]]
 
-    frames = []
+    frames, owner = [], []  # owner: index of the token each frame belongs to (-1 for blanks)
     for j, (t, n) in enumerate(zip(tokens, runs)):
         if j in starts:
             frames += [BLANK] * gaps[starts.index(j)]
         elif t == tokens[j - 1]:
             frames.append(BLANK)
+        owner += [-1] * (len(frames) - len(owner))
         frames += [t] * n
+        owner += [j] * n
     frames += [BLANK] * gaps[-1]
-    frames = np.array(frames, dtype=np.int64)
+    owner += [-1] * (len(frames) - len(owner))
+    frames, owner = np.array(frames, dtype=np.int64), np.array(owner)
 
     def draw(profile, d):
         while profile[d] is None and d > 1:
@@ -227,6 +262,9 @@ def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Gen
         while p == nb[f]:
             p = partner(s, rng)
         lp[f, p] = min(third, second)
+    if truth is not None and truth_score is not None:
+        for j in np.flatnonzero(np.asarray(truth) != np.asarray(tokens)):
+            lp[owner == j, int(truth[j])] = min(float(rng.choice(truth_score)), -1e-3)
     return _log_softmax(lp)
 
 
@@ -268,33 +306,36 @@ def confusion_substitutions(stats: dict, smoothing: float = 0.1) -> tuple[np.nda
     return p_sub, M
 
 
-def corrupt(tokens: Sequence[int], p_sub: np.ndarray, M: np.ndarray, rng: np.random.Generator) -> list[int]:
-    """Swap each token t with probability p_sub[t] for a class drawn from M[t].
+def corrupt(tokens: Sequence[int], p_sub: np.ndarray, M: np.ndarray, rng: np.random.Generator,
+            weight: float = 1.0) -> list[int]:
+    """Swap each token t with probability min(p_sub[t] * weight, 1) for a class drawn from M[t].
 
-    Draws two uniforms per token whether or not it is swapped, so with the same seed a larger p_sub only adds
-    swaps (needed for calibration to be monotonic).
+    `weight` is the trial's difficulty (1 = average; see `trial_weights`). Draws two uniforms per token whether
+    or not it is swapped, so with the same seed a larger p_sub only adds swaps (needed for calibration to be
+    monotonic).
     """
     tokens = np.asarray(tokens, dtype=np.int64)
     u, v = rng.random(len(tokens)), rng.random(len(tokens))
     out = tokens.copy()
-    for j in np.flatnonzero(u < p_sub[tokens]):
+    for j in np.flatnonzero(u < np.minimum(p_sub[tokens] * weight, 1.0)):
         out[j] = min(int(np.searchsorted(np.cumsum(M[tokens[j]]), v[j], side="right")), N_CLASSES - 1)
     return out.tolist()
 
 
 def calibrate(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.ndarray, target: float,
-              seed: int = 0, iters: int = 30) -> tuple[float, float]:
+              seed: int = 0, iters: int = 30, weights: Optional[np.ndarray] = None) -> tuple[float, float]:
     """Scale p_sub so the corrupted sequences have phoneme error rate `target`. Returns (scale, achieved PER).
 
-    Bisection with the same seed at every step. The renderer adds no errors of its own, so this is also the
-    greedy PER of the rendered posteriors.
+    Bisection with the same seed at every step; `weights` are per-trial difficulties (default all 1). The
+    renderer adds no errors of its own, so this is also the greedy PER of the rendered posteriors.
     """
     from .metrics import aggregate, seq_edits
+    w = np.ones(len(truths)) if weights is None else weights
 
     def per(scale):
         rng = np.random.default_rng(seed)
         p = np.minimum(p_sub * scale, 1.0)
-        return aggregate([seq_edits(t, corrupt(t, p, M, rng)) for t in truths])
+        return aggregate([seq_edits(t, corrupt(t, p, M, rng, wi)) for t, wi in zip(truths, w)])
 
     lo, hi = 0.0, 1.0
     while per(hi) < target and hi < 1e3:
@@ -313,3 +354,42 @@ def matrix_partner(M: np.ndarray) -> Callable[[int, np.random.Generator], int]:
         k = int(np.searchsorted(cdf[symbol], rng.random(), side="right"))
         return min(k, N_CLASSES - 1) if cdf[symbol, -1] > 0 else uniform_partner(symbol, rng)
     return partner
+
+
+def trial_weights(stats: dict, shape: Optional[float], seed: int = 0) -> np.ndarray:
+    """Per-trial difficulty: the trial's corpus PER relative to the overall PER, times Gamma(shape, 1/shape) noise.
+
+    The corpus factor is five numbers measured on the real output (Freq words is easy, Harvard hard); the noise
+    (mean 1, variance 1/shape) spreads difficulty within a corpus. shape=None means no noise. Uses only
+    aggregate statistics, never a trial's own errors. Weights are drawn from their own seeded stream.
+    """
+    from .metrics import aggregate
+    corpus, edits = stats["corpus"], [tuple(e) for e in stats["trial_edits"]]
+    overall = aggregate(edits)
+    factor = {c: aggregate([e for e, k in zip(edits, corpus) if k == c]) / overall for c in set(corpus)}
+    w = np.array([factor[c] for c in corpus])
+    if shape is not None:
+        w = w * np.random.default_rng([seed, 2]).gamma(shape, 1.0 / shape, len(w))
+    return w
+
+
+def fit_clustering(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.ndarray, stats: dict,
+                   seed: int = 0, shapes: Sequence[float] = (0.25, 0.35, 0.5, 0.7, 1.0, 1.5, 2.5, 5.0)
+                   ) -> tuple[float, float, float, list]:
+    """Pick the Gamma shape whose share of error-free trials, after calibrating to the real PER, is closest to real.
+
+    Returns (shape, scale, achieved PER, [(shape, scale, error-free share), ...] for every shape tried).
+    """
+    target_zero = float(np.mean(stats["trial_edits"][:, 0] == 0))
+    tried = []
+    for k in shapes:
+        w = trial_weights(stats, k, seed)
+        scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, iters=20, weights=w)
+        rng = np.random.default_rng(seed)
+        p = np.minimum(p_sub * scale, 1.0)
+        zero = float(np.mean([corrupt(t, p, M, rng, wi) == list(t) for t, wi in zip(truths, w)]))
+        tried.append((k, scale, zero))
+    k, scale, _ = min(tried, key=lambda x: abs(x[2] - target_zero))
+    w = trial_weights(stats, k, seed)
+    scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, weights=w)
+    return k, scale, per, tried

@@ -8,8 +8,9 @@ the realistic variants do, the *kind* of error matters, not just the amount.
 **Status: in progress.** Done: measured the real RNN output and its error statistics; a renderer that
 turns a phoneme sequence into RNN-shaped posteriors; variants (a) and (b) calibrated to the real PER,
 decoded (3-gram clean, with and without OPT int8) and scored. **Result so far: at the same PER, (a) and (b)
-give about twice the real WER** (see [Results](#results-variants-a-and-b)). Next: make the simulated errors
-recoverable and clustered like the real ones, then variant (c).
+give about twice the real WER** (see [Results](#results-variants-a-and-b)). Two fixes for the causes are
+implemented and checked locally ([Fixes](#fixes-recoverable-and-clustered-errors)); decoding them on Colab is
+next, then variant (c).
 
 **Inputs:** `outputs/logits/val.npz` (real posteriors + ground-truth phonemes via `LogitsFile.phoneme_ids(i)`).
 **Outputs:** simulated posteriors in the same `.npz` format, so they go through `scripts/ngram_decode.py` and
@@ -19,6 +20,7 @@ recoverable and clustered like the real ones, then variant (c).
 python scripts/simulate_posteriors.py --variant a             # -> outputs/logits/val_sim_a.npz (~20 s)
 python scripts/simulate_posteriors.py --variant b             # -> outputs/logits/val_sim_b.npz
 python scripts/simulate_posteriors.py --variant real-logprob  # decoder input check, see below
+python scripts/simulate_posteriors.py --variant b --recoverable --cluster   # fixes -> val_sim_b_rc.npz (_r, _c alone)
 python scripts/ngram_decode.py --logits outputs/logits/val_sim_a.npz --lm <lm> [--opt int8]   # Linux only
 python scripts/evaluate.py outputs/decodes/val_sim_a__<lm>.jsonl --override
 ```
@@ -173,13 +175,48 @@ own greedy output. Results: `results/exp3_results/exp3_sim_*.json`.
 So matching PER, even with the RNN's own confusions, is not enough: a useful simulator also has to keep
 the truth close behind a wrong winner and concentrate errors in hard trials.
 
+## Fixes: recoverable and clustered errors
+
+Both are optional flags of `simulate_posteriors.py`, so the original (a)/(b) files are unchanged (checked: the
+regenerated `val_sim_b.npz` is bit-identical). Both use only aggregate statistics of the real output.
+
+- **Recoverable swaps (`--recoverable`, suffix `r`).** `error_stats` now records, for each real substitution,
+  the true phoneme's log-probability relative to the wrong winner at that token's first frame
+  (`truth_score`, 2,944 samples). When a token is swapped, `render` gives the true class one score drawn
+  from these samples on every frame of the token.
+- **Clustered errors (`--cluster`, suffix `c`).** Each trial gets a difficulty weight that multiplies its
+  swap probabilities: its corpus's real PER relative to the overall PER (Freq words easy, Harvard hard) times
+  Gamma noise with mean 1 (`trial_weights`). `fit_clustering` picks the Gamma shape whose share of
+  error-free trials, after recalibrating to 10.178%, is closest to real; it picked shape 1.0 for both
+  variants (scale 0.1439 for (a), 1.5521 for (b)).
+
+Checked locally on the generated files (PER stays 10.178% for all; real values in brackets):
+
+| file | error-free trials | per-trial PER sd | PER Freq words / Harvard | truth 2nd after a swap | truth in top 5 |
+|---|---|---|---|---|---|
+| real | 30.9% | 0.103 | 3.9% / 16.5% | 39.4% | 70.9% |
+| (a), (b) | 6.2–6.6% | 0.057–0.058 | ~10% / ~10% | 0.6–2.4% | 6–17% |
+| `a_r`, `b_r` | unchanged | unchanged | unchanged | 50.5–53.0% | 97% |
+| `a_c`, `b_c` | 29.2–29.6% | 0.119–0.120 | 3.9–4.3% / 16.0–16.8% | unchanged | unchanged |
+| `b_rc` | 29.6% | 0.119 | 3.9% / 16.0% | 51.2% | 97% |
+
+- Clustering matches real closely; per-trial spread is slightly larger than real.
+- **Recoverable swaps overshoot on rank:** the truth's *score* comes from the real values, but in the
+  renderer fewer other classes compete near the top than in real output (the known renderer gap), so the
+  truth ends up second, and in the top 5, more often than real. Expect these files to be somewhat *easier*
+  than real for the LM; report as a limitation.
+
+Colab round 2 (`colab_decode.ipynb` cells 3, 5, 6 updated): all six fixed files with the 3-gram, and
+`a_rc` / `b_rc` with OPT int8 too. To test the decoder *ranking* over four decoders as in Experiment 1, `b`
+and `b_rc` are also decoded with the uniform 1-gram, with and without OPT (real: 1-gram 40.1%, 1-gram + OPT
+21.1%, 3-gram 10.8%, 3-gram + OPT 8.1%). `evaluate.py` scores every decode it finds without results yet.
+
 ## Next steps
 
 1. ~~Corruption: (a) uniform and (b) confusion-matrix substitutions, calibrated to 10.18%.~~ Done.
 2. ~~Save each variant in the `val.npz` format~~ (`scripts/simulate_posteriors.py`). Done.
 3. ~~Decode (a) and (b) on Colab, 3-gram clean with and without OPT~~ and 4. ~~score with `--override`
    and compare with real~~. Done; see Results.
-5. Fix the two gaps above: put the true phoneme in second place after a swap (at the real strength), and
-   draw a per-trial difficulty so errors cluster. Re-decode (a)/(b) with these to see how much of the WER
-   gap each closes.
+5. ~~Fix the two gaps above~~ (done locally, see Fixes). Decode the six fixed files on Colab and see how
+   much of the WER gap each fix closes.
 6. Variant (c): add insertions and deletions at the measured rates.

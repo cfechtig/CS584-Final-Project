@@ -3,10 +3,13 @@
     python scripts/simulate_posteriors.py --variant a            # -> outputs/logits/val_sim_a.npz (+ .config.json)
     python scripts/simulate_posteriors.py --variant b --seed 1   # -> outputs/logits/val_sim_b_seed1.npz
     python scripts/simulate_posteriors.py --variant real-logprob # real logits as log-probabilities (decoder check)
+    python scripts/simulate_posteriors.py --variant b --recoverable --cluster   # -> val_sim_b_rc.npz
 
 Variants (b2t/simulate.py): a = uniform phoneme swaps, b = swaps copying the RNN's confusions; both calibrated
 so their greedy PER equals the real RNN's on the same split, and rendered with the real output's timing and
-scores. `real-logprob` is the RNN's own output passed through log-softmax: decoding it should give exactly the
+scores. Two optional fixes (file suffix _r, _c or _rc): --recoverable keeps the true phoneme close behind a
+wrong winner, at the strength the real RNN gives it; --cluster gives each trial a difficulty weight (corpus
+level x Gamma noise, fitted so the share of error-free trials matches real). `real-logprob` is the RNN's own output passed through log-softmax: decoding it should give exactly the
 same results as the raw logits, which confirms that the decoder normalizes its input. The output has the same
 format and metadata as the source logits (plus `sim_phonemes`, the corrupted sequence), so decode it with
 scripts/ngram_decode.py --logits <file> and score it with scripts/evaluate.py as usual.
@@ -26,8 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from b2t import metrics, paths  # noqa: E402
 from b2t.logits_io import LogitsFile  # noqa: E402
 from b2t.phonemes import greedy_ctc_decode  # noqa: E402
-from b2t.simulate import (calibrate, confusion_substitutions, corrupt, error_stats, frame_stats,  # noqa: E402
-                          matrix_partner, render, uniform_substitutions)
+from b2t.simulate import (calibrate, confusion_substitutions, corrupt, error_stats, fit_clustering,  # noqa: E402
+                          frame_stats, matrix_partner, render, trial_weights, uniform_substitutions)
 
 
 def save_like(path: Path, lf: LogitsFile, logits: list[np.ndarray], **extra_meta) -> None:
@@ -45,11 +48,14 @@ def main():
                     help="real RNN logits: source of the labels, trial lengths and all statistics")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--smoothing", type=float, default=0.1, help="variant b: pseudo-count per swap pair")
+    ap.add_argument("--recoverable", action="store_true", help="swapped tokens keep the truth close behind")
+    ap.add_argument("--cluster", action="store_true", help="per-trial difficulty, so errors cluster in hard trials")
     ap.add_argument("--out", type=Path, help="default: outputs/logits/<logits stem>_sim_<variant>[_seed<N>].npz")
     args = ap.parse_args()
 
     lf = LogitsFile(args.logits)
-    tag = args.variant.replace("-", "_") + (f"_seed{args.seed}" if args.seed else "")
+    fixes = ("r" if args.recoverable else "") + ("c" if args.cluster else "")
+    tag = args.variant.replace("-", "_") + (f"_{fixes}" if fixes else "") + (f"_seed{args.seed}" if args.seed else "")
     out = args.out or paths.LOGITS_DIR / f"{args.logits.stem}_sim_{tag}.npz"
     out.parent.mkdir(parents=True, exist_ok=True)
 
@@ -64,23 +70,34 @@ def main():
     truths = [lf.phoneme_ids(i) for i in range(len(lf))]
     es, fs = error_stats(lf), frame_stats(lf, seed=args.seed)
     p_sub, M = uniform_substitutions(1.0) if args.variant == "a" else confusion_substitutions(es, args.smoothing)
-    scale, per = calibrate(truths, p_sub, M, es["per"], seed=args.seed)
+    shape, tried = None, None
+    if args.cluster:
+        shape, scale, per, tried = fit_clustering(truths, p_sub, M, es, seed=args.seed)
+        weights = trial_weights(es, shape, args.seed)
+    else:
+        weights = np.ones(len(truths))
+        scale, per = calibrate(truths, p_sub, M, es["per"], seed=args.seed)
     rng = np.random.default_rng(args.seed)  # same stream as calibration, so the PER matches
     p = np.minimum(p_sub * scale, 1.0)
-    corrupted = [corrupt(t, p, M, rng) for t in truths]
+    corrupted = [corrupt(t, p, M, rng, w) for t, w in zip(truths, weights)]
 
     rng = np.random.default_rng([args.seed, 1])
     partner = matrix_partner(M)
-    logits = [render(c, len(lf[i]), fs, rng, partner=partner) for i, c in enumerate(corrupted)]
+    ts = es["truth_score"] if args.recoverable else None
+    logits = [render(c, len(lf[i]), fs, rng, partner=partner, truth=truths[i] if ts is not None else None,
+                     truth_score=ts) for i, c in enumerate(corrupted)]
     greedy_per = metrics.aggregate([metrics.seq_edits(t, greedy_ctc_decode(x)) for t, x in zip(truths, logits)])
     assert all(greedy_ctc_decode(x) == c for x, c in zip(logits, corrupted)), "renderer changed a sequence"
 
     save_like(out, lf, logits, sim_phonemes=[" ".join(map(str, c)) for c in corrupted])
+    zero = float(np.mean([c == list(t) for c, t in zip(corrupted, truths)]))
     config = dict(variant=args.variant, logits=str(args.logits), seed=args.seed, smoothing=args.smoothing,
+                  recoverable=args.recoverable, cluster=args.cluster, gamma_shape=shape, cluster_fit=tried,
+                  error_free_trials=zero, real_error_free_trials=float(np.mean(es["trial_edits"][:, 0] == 0)),
                   target_per=es["per"], scale=scale, corrupted_per=per, greedy_per=greedy_per,
                   length_changed=sum(len(x) != len(lf[i]) for i, x in enumerate(logits)), n_trials=len(lf))
     out.with_suffix(".config.json").write_text(json.dumps(config, indent=2))
-    print(f"Variant {args.variant}: scale {scale:.4f}, greedy PER {100 * greedy_per:.3f}% "
+    print(f"Variant {tag}: scale {scale:.4f}, greedy PER {100 * greedy_per:.3f}% "
           f"(real {100 * es['per']:.3f}%)\nWrote {out}")
 
 
