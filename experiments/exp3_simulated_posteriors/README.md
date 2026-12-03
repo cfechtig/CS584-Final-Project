@@ -6,8 +6,10 @@ decoder ranking seen on real posteriors. If they do, decoders can be developed o
 the realistic variants do, the *kind* of error matters, not just the amount.
 
 **Status: in progress.** Done: measured the real RNN output and its error statistics; a renderer that
-turns a phoneme sequence into RNN-shaped posteriors; variants (a) and (b) calibrated to the real PER and
-saved. Next: decoding on Linux.
+turns a phoneme sequence into RNN-shaped posteriors; variants (a) and (b) calibrated to the real PER,
+decoded (3-gram clean, with and without OPT int8) and scored. **Result so far: at the same PER, (a) and (b)
+give about twice the real WER** (see [Results](#results-variants-a-and-b)). Next: make the simulated errors
+recoverable and clustered like the real ones, then variant (c).
 
 **Inputs:** `outputs/logits/val.npz` (real posteriors + ground-truth phonemes via `LogitsFile.phoneme_ids(i)`).
 **Outputs:** simulated posteriors in the same `.npz` format, so they go through `scripts/ngram_decode.py` and
@@ -20,6 +22,14 @@ python scripts/simulate_posteriors.py --variant real-logprob  # decoder input ch
 python scripts/ngram_decode.py --logits outputs/logits/val_sim_a.npz --lm <lm> [--opt int8]   # Linux only
 python scripts/evaluate.py outputs/decodes/val_sim_a__<lm>.jsonl --override
 ```
+
+**Decoding on Colab:** [`colab_decode.ipynb`](colab_decode.ipynb) does the Linux-only part end to end: sets up
+`b2txt25_lm` (Miniforge + `envs/setup_lm_env.sh`, ~20–30 min per Colab session), fetches `val.npz` and the
+baseline LM, regenerates the files above, runs the decoder check, decodes (a) and (b) with the clean 3-gram
+with and without OPT int8, scores them with `--override` against their own simulated posteriors, and
+downloads `results/exp3_*.json`. The repo is private, so the clone cell reads a GitHub token from a Colab
+secret named `GH_TOKEN` (read-only Contents access is enough). Decodes of test subsets must use `--out` to a new file: `ngram_decode.py`
+resumes into an existing file, and `fetch` has already put the full baseline decodes at the default paths.
 
 Each `.npz` has a `.config.json` next to it (seed, calibration scale, target and achieved PER). Files
 are regenerated from code in ~20 s each, so they are not shared; `outputs/` is git-ignored. With seed 0,
@@ -48,7 +58,9 @@ Measured with `frame_stats` and `error_stats`; percentiles are 10th / 50th / 90t
 - **Stored values are raw logits** (−18 to +51), not log-probabilities. The simulator writes
   log-probabilities; the decoder most likely normalizes internally. To confirm on Linux, decode a few
   trials (`--limit 20`) from `val.npz` and from `val_sim_real_logprob.npz` (the same logits after
-  log-softmax): the outputs should be identical.
+  log-softmax): the outputs should be identical. **Confirmed on Colab (2026-12-02):** on 20 trials the
+  best sentences and the full N-best lists, scores included, are identical, so the decoder normalizes its
+  input and simulated log-probabilities are a valid substitute.
 
 ## The RNN's errors
 
@@ -123,12 +135,51 @@ realistic timing and scores, so (a), (b) and (c) differ only in the kind of erro
 change two things at once and a mismatch in (a)/(b) could come from unrealistic timing rather than the
 errors themselves.
 
+## Results: variants (a) and (b)
+
+Decoded on Colab with `colab_decode.ipynb` (seed 0; the Colab files had the same calibration scales as
+the local ones). Real = Exp 1 baseline on `val.npz`. Override metrics are measured against each file's
+own greedy output. Results: `results/exp3_results/exp3_sim_*.json`.
+
+| posteriors | PER | WER 3-gram | WER + OPT | drift | helped | hurt | truth in N-best | oracle WER |
+|---|---|---|---|---|---|---|---|---|
+| real | 10.18% | **10.77%** | **8.09%** | 8.5% | 50.1% | 11.9% | 84.2% | 3.6% |
+| (a) uniform | 10.18% | 20.04% | 16.47% | 12.2% | 46.4% | 33.0% | 65.8% | 7.5% |
+| (b) confusion | 10.18% | 22.12% | 18.41% | 12.0% | 40.3% | 39.0% | 62.8% | 8.5% |
+
+(drift / helped / hurt are for the 3-gram decode; N-best columns are the same with and without OPT.)
+
+- **Same PER, about twice the WER.** Neither variant reproduces the real WER.
+- **The decoder ranking is preserved:** OPT rescoring helps on all three (real −2.7 points, (a) −3.6,
+  (b) −3.7), though the relative gain is smaller on simulated data (18% vs 25%).
+- **(b) is worse than (a), not closer to real.** The prediction that realistic swaps make more real-word
+  errors held ((b) WER > (a)), but that moves it *away* from the real posteriors, because of the two
+  differences below.
+- **The LM hurts far more often on simulated data** (hurt 33–39% vs 12%), and the truth makes the N-best
+  list far less often (63–66% vs 84%).
+
+**Why** (measured locally on the same files, scratch analysis):
+
+1. **The real RNN's errors are recoverable; the simulated ones are not.** On a real substitution, the true
+   phoneme is the runner-up at that frame 39% of the time and in the top 5 71% of the time. In (a) and
+   (b) it is the runner-up 0.6% / 2.4% of the time and in the top 5 6% / 17%. The renderer always gives
+   second place to the time neighbor, so after a swap the truth is buried and the LM cannot bring it back.
+2. **Real errors cluster in hard trials; simulated ones are spread evenly.** 31% of real trials have no
+   phoneme errors versus 6% for (a)/(b); per-trial PER varies twice as much (sd 0.103 vs 0.057). By
+   corpus, real PER ranges from 3.9% (Freq words) to 16.5% (Harvard), while the simulation gives every
+   corpus about 10%. Spreading the same number of errors over more sentences touches more words, so WER
+   goes up; e.g. Freq-words WER is 3.4% real vs 20–23% simulated.
+
+So matching PER, even with the RNN's own confusions, is not enough: a useful simulator also has to keep
+the truth close behind a wrong winner and concentrate errors in hard trials.
+
 ## Next steps
 
 1. ~~Corruption: (a) uniform and (b) confusion-matrix substitutions, calibrated to 10.18%.~~ Done.
 2. ~~Save each variant in the `val.npz` format~~ (`scripts/simulate_posteriors.py`). Done.
-3. On Linux (Colab or a teammate): confirm the raw-logits vs log-probabilities equivalence, then decode
-   each variant with the 3-gram clean LM, with and without OPT (1-gram decoders if time allows).
-4. `evaluate.py --override` on each, and compare WER, decoder ranking and override metrics with the real
-   posteriors.
-5. Variant (c): add insertions and deletions at the measured rates.
+3. ~~Decode (a) and (b) on Colab, 3-gram clean with and without OPT~~ and 4. ~~score with `--override`
+   and compare with real~~. Done; see Results.
+5. Fix the two gaps above: put the true phoneme in second place after a swap (at the real strength), and
+   draw a per-trial difficulty so errors cluster. Re-decode (a)/(b) with these to see how much of the WER
+   gap each closes.
+6. Variant (c): add insertions and deletions at the measured rates.

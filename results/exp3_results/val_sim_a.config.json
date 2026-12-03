@@ -1,0 +1,12 @@
+{
+  "variant": "a",
+  "logits": "/content/CS584-Final-Project/outputs/logits/val.npz",
+  "seed": 0,
+  "smoothing": 0.1,
+  "target_per": 0.10178295322767685,
+  "scale": 0.13250288553535938,
+  "corrupted_per": 0.10178295322767685,
+  "greedy_per": 0.10178295322767685,
+  "length_changed": 0,
+  "n_trials": 1426
+}

@@ -1,0 +1,4 @@
+{
+  "variant": "real-logprob",
+  "logits": "/content/CS584-Final-Project/outputs/logits/val.npz"
+}
