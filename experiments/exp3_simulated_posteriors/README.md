@@ -11,7 +11,9 @@ decoded (3-gram clean, with and without OPT int8) and scored; two fixes decoded 
 **Results:** at the same PER, (a) and (b) give about twice the real WER ([Results](#results-variants-a-and-b)).
 Keeping the true phoneme close behind a wrong winner closes the whole gap and overshoots; clustering errors by
 trial fixes the per-corpus pattern but not the overall WER. With both fixes, (b) comes within 3 points of real
-and is closer than (a) ([Round 2](#round-2-results-with-the-fixes)). Next: variant (c), the final report.
+and is closer than (a) ([Round 2](#round-2-results-with-the-fixes)). Variant (c) (deletions and insertions too)
+is built and checked locally ([Variant (c)](#variant-c-deletions-and-insertions)); next: decode it on Colab
+(round 3), the final report.
 
 **Inputs:** `outputs/logits/val.npz` (real posteriors + ground-truth phonemes via `LogitsFile.phoneme_ids(i)`).
 **Outputs:** simulated posteriors in the same `.npz` format, so they go through `scripts/ngram_decode.py` and
@@ -22,6 +24,7 @@ python scripts/simulate_posteriors.py --variant a             # -> outputs/logit
 python scripts/simulate_posteriors.py --variant b             # -> outputs/logits/val_sim_b.npz
 python scripts/simulate_posteriors.py --variant real-logprob  # decoder input check, see below
 python scripts/simulate_posteriors.py --variant b --recoverable --cluster   # fixes -> val_sim_b_rc.npz (_r, _c alone)
+python scripts/simulate_posteriors.py --variant c --recoverable --cluster   # variant (c) -> val_sim_c_rc.npz
 python scripts/ngram_decode.py --logits outputs/logits/val_sim_a.npz --lm <lm> [--opt int8]   # Linux only
 python scripts/evaluate.py outputs/decodes/val_sim_a__<lm>.jsonl --override
 ```
@@ -39,8 +42,8 @@ are regenerated from code in ~20 s each, so they are not shared; `outputs/` is g
 `evaluate.py` on each file gives greedy PER 10.18%, the same as `val.npz`.
 
 **Code:** `b2t/simulate.py` — `align`, `error_stats` (RNN error statistics), `frame_stats`, `render`
-(the renderer), `uniform_substitutions` / `confusion_substitutions` / `corrupt` / `calibrate` (the
-variants).
+(the renderer), `uniform_substitutions` / `confusion_substitutions` / `indel_rates` / `corrupt` / `calibrate`
+(the variants), `trial_weights` / `fit_clustering` (clustering).
 
 ## What the real RNN output looks like (val, 1,426 trials)
 
@@ -261,6 +264,50 @@ uniform once the first two hold). Matching the PER alone gives twice the real WE
 simulation is somewhat easier than real output, because the renderer underestimates competition from other
 classes.
 
+## Variant (c): deletions and insertions
+
+Variant (c) is `b_rc` plus deletions and insertions at the RNN's own rates, so comparing it with `b_rc`
+isolates the effect of the remaining 30% of errors (`--variant c`, with `--recoverable --cluster`: `c_rc`).
+
+- **Rates (`indel_rates`).** Each label token is dropped with the RNN's deletion rate for its class (T, N, HH, K,
+  R most often), instead of being swapped; after each label token a phoneme is inserted with the RNN's overall
+  insertion rate (1.10% per label phoneme), drawn from what the RNN inserts (T, AH, N most often; counts + 0.1
+  smoothing). The clustering weight multiplies all three rates.
+- **Calibration.** One scale multiplies swaps, deletions and insertions together, so the RNN's split is kept.
+  It came out at **1.08**, i.e. the RNN's own rates (×1.08 to make up for the error-free trials clustering
+  creates) reach the real PER, whereas (b) needed ×1.55 because it had swaps only. Fitted Gamma shape 0.7;
+  error-free trials 32.5% (real 30.9%).
+- **Recoverable deletions and insertions.** We measured these on the real output first (`error_stats` now
+  records them):
+  - A deleted phoneme is not gone: its best score between the neighboring tokens has median −5.9 (10th/90th
+    percentile −16.0 / −0.8), vs −17.2 for a random absent phoneme. With `--recoverable`, `render` puts a score
+    drawn from these samples (`del_score`, 814) on the first frame of the token after the gap.
+  - An inserted token is weak: one frame long (90% ≤ 2), and its runner-up is close behind (median −2.2 vs −8.3
+    for other tokens). With `--recoverable`, inserted tokens get real lengths (`ins_run`) and runner-up
+    strengths (`ins_score`, 455).
+
+Checked locally (`c_rc`; greedy PER 10.178%, every trial at its real length, `b_rc` regenerated bit-identically):
+
+| | real | `b_rc` | `c_rc` |
+|---|---|---|---|
+| swaps / deletions / insertions (% of label phonemes) | 7.11 / 1.97 / 1.10 | 10.18 / 0 / 0 | 7.43 / 1.90 / 0.85 |
+| deleted phoneme's score in its gap (median) | −5.9 | — | −6.0 |
+| inserted token: runner-up (median) / length | −2.2 / 1 frame | — | −2.3 / 1 frame |
+| truth 2nd / in top 5 after a swap | 39.4% / 70.9% | 51.2% / 97.1% | 44.2% / 86.8% |
+| error-free trials | 30.9% | 29.6% | 32.5% |
+| PER Freq words / Harvard | 3.9% / 16.5% | 3.9% / 16.0% | 4.8% / 15.3% |
+
+- The split is measured by re-aligning, which counts some insertion + deletion pairs as one swap, hence slightly
+  fewer insertions than drawn.
+- The deleted phoneme's score lands on a peak frame almost always (real: 80%), a small difference.
+- The swap rank overshoot is smaller than in `b_rc` (fewer swaps), but the truth is still in the top 5 more
+  often than real.
+
+**Prediction:** if deletions and insertions behave like the real ones, `c_rc` should be at least as hard as
+`b_rc` for the LM (a dropped phoneme has to be put back, not just swapped), moving its WER toward the real
+10.8%. Colab round 3 decodes `c_rc` with the 3-gram and the 1-gram (CPU), and, if GPU time allows, `c_rc` and
+`b_rc` with OPT.
+
 ## Next steps
 
 1. ~~Corruption: (a) uniform and (b) confusion-matrix substitutions, calibrated to 10.18%.~~ Done.
@@ -269,5 +316,6 @@ classes.
    and compare with real~~. Done; see Results.
 5. ~~Fix the two gaps above and decode them~~. Done; see Round 2.
 6. If GPU time allows: OPT on `b_rc` (3-gram and 1-gram) to complete the four-decoder ranking.
-7. Variant (c): add insertions and deletions at the measured rates, on top of `b_rc`.
+7. ~~Variant (c): add insertions and deletions at the measured rates, on top of `b_rc`~~ (built and checked
+   locally). Decode `c_rc` on Colab (round 3) and compare with `b_rc` and real.
 8. Optional: reduce the rank overshoot (stronger competing classes on swapped frames) and re-check WER.

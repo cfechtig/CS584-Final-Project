@@ -62,15 +62,19 @@ def error_stats(lf: LogitsFile) -> dict:
     dropped. `inserted[b]`: times b was output with no matching label. Rates are per label phoneme.
     `trial_edits`: (edits, label length) per trial; `corpus`: each trial's corpus. `truth_score`: on each
     substitution, the true phoneme's log-probability relative to the (wrong) winner at the token's first frame.
+    `del_score`: on each deletion, the deleted phoneme's best relative log-probability between the neighboring
+    tokens' first frames. `ins_score` / `ins_run`: on each insertion, the runner-up's relative log-probability at
+    the inserted token's first frame, and the token's length in frames.
     """
     confusion = np.zeros((N_CLASSES, N_CLASSES), dtype=np.int64)
     deleted = np.zeros(N_CLASSES, dtype=np.int64)
     inserted = np.zeros(N_CLASSES, dtype=np.int64)
-    trial_edits, truth_score = [], []
+    trial_edits, truth_score, del_score, ins_score, ins_run = [], [], [], [], []
     for i in range(len(lf)):
         lp = _log_softmax(lf[i].astype(np.float64))
         am = lp.argmax(axis=-1)
         starts = _token_starts(am)
+        rel = lp - lp.max(axis=-1, keepdims=True)
         ref, n_err, j = lf.phoneme_ids(i), 0, 0
         for op, r, h in align(ref, greedy_ctc_decode(lf[i])):
             if op in (MATCH, SUB):
@@ -80,8 +84,13 @@ def error_stats(lf: LogitsFile) -> dict:
                     truth_score.append(lp[f, r] - lp[f, h])
             elif op == DEL:
                 deleted[r] += 1
+                a, b = starts[j - 1] if j else 0, starts[j] if j < len(starts) else len(am) - 1
+                del_score.append(rel[a:b + 1, r].max())
             else:
                 inserted[h] += 1
+                f = starts[j]
+                ins_score.append(np.sort(rel[f])[-2])
+                ins_run.append(int(np.argmax(np.append(am[f:] != h, True))))
             n_err += op != MATCH
             j += op != DEL
         trial_edits.append((n_err, len(ref)))
@@ -91,7 +100,8 @@ def error_stats(lf: LogitsFile) -> dict:
     return dict(confusion=confusion, deleted=deleted, inserted=inserted, n_ref=n_ref,
                 sub_rate=n_sub / n_ref, del_rate=n_del / n_ref, ins_rate=n_ins / n_ref,
                 per=(n_sub + n_del + n_ins) / n_ref, trial_edits=np.array(trial_edits),
-                corpus=np.array([str(c) for c in lf.meta["corpus"]]), truth_score=np.array(truth_score))
+                corpus=np.array([str(c) for c in lf.meta["corpus"]]), truth_score=np.array(truth_score),
+                del_score=np.array(del_score), ins_score=np.array(ins_score), ins_run=np.array(ins_run))
 
 
 def _log_softmax(z: np.ndarray) -> np.ndarray:
@@ -194,7 +204,9 @@ def uniform_partner(symbol: int, rng: np.random.Generator) -> int:
 
 def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Generator,
            partner: Callable[[int, np.random.Generator], int] = uniform_partner,
-           truth: Optional[Sequence[int]] = None, truth_score: Optional[np.ndarray] = None) -> np.ndarray:
+           truth: Optional[Sequence[int]] = None, truth_score: Optional[np.ndarray] = None,
+           inserted: Sequence[int] = (), deleted: Sequence[tuple[int, int]] = (),
+           indel_stats: Optional[dict] = None) -> np.ndarray:
     """Phoneme ids (with '|' after each word) -> (T, 41) log-probabilities shaped like the RNN's output.
 
     Each word is a blank gap, then its phonemes back to back, then '|'. Run lengths and gap proportions are
@@ -206,9 +218,17 @@ def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Gen
     Recoverable swaps: with `truth` (the uncorrupted tokens, same length) and `truth_score` (samples from
     `error_stats`), every frame of a swapped token gives the true class a score drawn once per token from
     `truth_score`, as the real RNN does when it is wrong. Without them, the truth gets no special score.
+
+    Recoverable insertions and deletions (variant c): with `indel_stats` (`error_stats` output), each token in
+    `inserted` (indices into `tokens`) gets a real inserted token's length and runner-up strength, and each
+    (position, class) in `deleted` gives the dropped class a real deleted phoneme's score on the first frame of
+    the token at that position (the last token's last frame if it was dropped at the end).
     """
     tokens = [int(t) for t in tokens]
     runs = [int(rng.choice(stats["sil_run"] if t == SIL else stats["phone_run"])) for t in tokens]
+    if indel_stats is not None:
+        for j in inserted:
+            runs[j] = int(rng.choice(indel_stats["ins_run"]))
     # gap before each word; a token that repeats the previous one inside a word needs one blank to stay separate
     starts = [j for j, t in enumerate(tokens) if j == 0 or tokens[j - 1] == SIL]
     forced = sum(1 for j in range(1, len(tokens)) if j not in starts and tokens[j] == tokens[j - 1])
@@ -265,6 +285,17 @@ def render(tokens: Sequence[int], n_frames: int, stats: dict, rng: np.random.Gen
     if truth is not None and truth_score is not None:
         for j in np.flatnonzero(np.asarray(truth) != np.asarray(tokens)):
             lp[owner == j, int(truth[j])] = min(float(rng.choice(truth_score)), -1e-3)
+    if indel_stats is not None:
+        for j in inserted:
+            for f in np.flatnonzero(owner == j):
+                if dist[f]:
+                    lp[f, nb[f]] = min(float(rng.choice(indel_stats["ins_score"])), -1e-3)
+        for pos, c in deleted:
+            if not tokens:
+                break
+            f = int(np.flatnonzero(owner == pos)[0]) if pos < len(tokens) else int(np.flatnonzero(owner == pos - 1)[-1])
+            if frames[f] != c:
+                lp[f, c] = max(lp[f, c], min(float(rng.choice(indel_stats["del_score"])), -1e-3))
     return _log_softmax(lp)
 
 
@@ -306,28 +337,71 @@ def confusion_substitutions(stats: dict, smoothing: float = 0.1) -> tuple[np.nda
     return p_sub, M
 
 
+def indel_rates(stats: dict, smoothing: float = 0.1) -> dict:
+    """Variant (c): the RNN's deletion rate per label class and insertion rate per label token.
+
+    p_del[a] = times label a was dropped / occurrences of a; p_ins = insertions / label tokens, one chance after
+    each label token; ins_dist = what gets inserted (the RNN's counts plus `smoothing` per phoneme).
+    """
+    C = stats["confusion"].astype(np.float64)
+    n = C.sum(axis=1) + stats["deleted"]
+    p_del = np.where(n > 0, stats["deleted"] / n.clip(min=1), 0.0)
+    dist = stats["inserted"].astype(np.float64)
+    dist[PHONEMES] += smoothing
+    return dict(p_del=p_del, p_ins=stats["ins_rate"], ins_dist=dist / dist.sum())
+
+
+def scale_indel(indel: Optional[dict], scale: float) -> Optional[dict]:
+    return None if indel is None else dict(indel, p_del=np.minimum(indel["p_del"] * scale, 1.0),
+                                           p_ins=min(indel["p_ins"] * scale, 1.0))
+
+
 def corrupt(tokens: Sequence[int], p_sub: np.ndarray, M: np.ndarray, rng: np.random.Generator,
-            weight: float = 1.0) -> list[int]:
+            weight: float = 1.0, indel: Optional[dict] = None, detail: bool = False):
     """Swap each token t with probability min(p_sub[t] * weight, 1) for a class drawn from M[t].
 
     `weight` is the trial's difficulty (1 = average; see `trial_weights`). Draws two uniforms per token whether
     or not it is swapped, so with the same seed a larger p_sub only adds swaps (needed for calibration to be
-    monotonic).
+    monotonic). With `indel` (`indel_rates`, already scaled), each token is also dropped with probability
+    p_del[t] * weight (instead of swapped), and after each one a class from ins_dist is inserted with probability
+    p_ins * weight (three more uniforms per token). With `detail`, returns (tokens, truth, inserted, deleted):
+    `truth` is each output token's label class (its own class if inserted), `inserted` the inserted tokens'
+    indices in the output, and `deleted` the (output position, class) of each dropped label token.
     """
     tokens = np.asarray(tokens, dtype=np.int64)
     u, v = rng.random(len(tokens)), rng.random(len(tokens))
     out = tokens.copy()
     for j in np.flatnonzero(u < np.minimum(p_sub[tokens] * weight, 1.0)):
         out[j] = min(int(np.searchsorted(np.cumsum(M[tokens[j]]), v[j], side="right")), N_CLASSES - 1)
-    return out.tolist()
+    if indel is None:
+        return (out.tolist(), tokens.tolist(), [], []) if detail else out.tolist()
+    d, x, y = rng.random(len(tokens)), rng.random(len(tokens)), rng.random(len(tokens))
+    drop = d < np.minimum(indel["p_del"][tokens] * weight, 1.0)
+    add = x < min(indel["p_ins"] * weight, 1.0)
+    cdf = np.cumsum(indel["ins_dist"])
+    res, truth, inserted, deleted = [], [], [], []
+    for j in range(len(tokens)):
+        if drop[j]:
+            deleted.append((len(res), int(tokens[j])))
+        else:
+            res.append(int(out[j]))
+            truth.append(int(tokens[j]))
+        if add[j]:
+            inserted.append(len(res))
+            res.append(min(int(np.searchsorted(cdf, y[j], side="right")), N_CLASSES - 1))
+            truth.append(res[-1])
+    return (res, truth, inserted, deleted) if detail else res
 
 
 def calibrate(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.ndarray, target: float,
-              seed: int = 0, iters: int = 30, weights: Optional[np.ndarray] = None) -> tuple[float, float]:
+              seed: int = 0, iters: int = 30, weights: Optional[np.ndarray] = None,
+              indel: Optional[dict] = None) -> tuple[float, float]:
     """Scale p_sub so the corrupted sequences have phoneme error rate `target`. Returns (scale, achieved PER).
 
-    Bisection with the same seed at every step; `weights` are per-trial difficulties (default all 1). The
-    renderer adds no errors of its own, so this is also the greedy PER of the rendered posteriors.
+    Bisection with the same seed at every step; `weights` are per-trial difficulties (default all 1). With
+    `indel` (variant c), the same factor scales the deletion and insertion rates, so the RNN's split between
+    swaps, deletions and insertions is kept. The renderer adds no errors of its own, so this is also the greedy
+    PER of the rendered posteriors.
     """
     from .metrics import aggregate, seq_edits
     w = np.ones(len(truths)) if weights is None else weights
@@ -335,7 +409,8 @@ def calibrate(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.ndarray,
     def per(scale):
         rng = np.random.default_rng(seed)
         p = np.minimum(p_sub * scale, 1.0)
-        return aggregate([seq_edits(t, corrupt(t, p, M, rng, wi)) for t, wi in zip(truths, w)])
+        ind = scale_indel(indel, scale)
+        return aggregate([seq_edits(t, corrupt(t, p, M, rng, wi, ind)) for t, wi in zip(truths, w)])
 
     lo, hi = 0.0, 1.0
     while per(hi) < target and hi < 1e3:
@@ -374,8 +449,8 @@ def trial_weights(stats: dict, shape: Optional[float], seed: int = 0) -> np.ndar
 
 
 def fit_clustering(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.ndarray, stats: dict,
-                   seed: int = 0, shapes: Sequence[float] = (0.25, 0.35, 0.5, 0.7, 1.0, 1.5, 2.5, 5.0)
-                   ) -> tuple[float, float, float, list]:
+                   seed: int = 0, shapes: Sequence[float] = (0.25, 0.35, 0.5, 0.7, 1.0, 1.5, 2.5, 5.0),
+                   indel: Optional[dict] = None) -> tuple[float, float, float, list]:
     """Pick the Gamma shape whose share of error-free trials, after calibrating to the real PER, is closest to real.
 
     Returns (shape, scale, achieved PER, [(shape, scale, error-free share), ...] for every shape tried).
@@ -384,12 +459,12 @@ def fit_clustering(truths: Sequence[Sequence[int]], p_sub: np.ndarray, M: np.nda
     tried = []
     for k in shapes:
         w = trial_weights(stats, k, seed)
-        scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, iters=20, weights=w)
+        scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, iters=20, weights=w, indel=indel)
         rng = np.random.default_rng(seed)
-        p = np.minimum(p_sub * scale, 1.0)
-        zero = float(np.mean([corrupt(t, p, M, rng, wi) == list(t) for t, wi in zip(truths, w)]))
+        p, ind = np.minimum(p_sub * scale, 1.0), scale_indel(indel, scale)
+        zero = float(np.mean([corrupt(t, p, M, rng, wi, ind) == list(t) for t, wi in zip(truths, w)]))
         tried.append((k, scale, zero))
     k, scale, _ = min(tried, key=lambda x: abs(x[2] - target_zero))
     w = trial_weights(stats, k, seed)
-    scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, weights=w)
+    scale, per = calibrate(truths, p_sub, M, stats["per"], seed=seed, weights=w, indel=indel)
     return k, scale, per, tried
