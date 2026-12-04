@@ -1,0 +1,18 @@
+{
+  "variant": "a",
+  "logits": "/content/CS584-Final-Project/outputs/logits/val.npz",
+  "seed": 0,
+  "smoothing": 0.1,
+  "recoverable": true,
+  "cluster": false,
+  "gamma_shape": null,
+  "cluster_fit": null,
+  "error_free_trials": 0.06241234221598878,
+  "real_error_free_trials": 0.3085553997194951,
+  "target_per": 0.10178295322767685,
+  "scale": 0.13250288553535938,
+  "corrupted_per": 0.10178295322767685,
+  "greedy_per": 0.10178295322767685,
+  "length_changed": 0,
+  "n_trials": 1426
+}
