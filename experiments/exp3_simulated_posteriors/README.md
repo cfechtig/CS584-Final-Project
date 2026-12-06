@@ -5,15 +5,15 @@ confusion-matrix substitutions, (c) + insertions/deletions) and test whether the
 decoder ranking seen on real posteriors. If they do, decoders can be developed on simulated data; if only
 the realistic variants do, the *kind* of error matters, not just the amount.
 
-**Status: in progress.** Done: measured the real RNN output and its error statistics; a renderer that
+**Status: experiments done; the report section is next.** Done: measured the real RNN output and its error statistics; a renderer that
 turns a phoneme sequence into RNN-shaped posteriors; variants (a) and (b) calibrated to the real PER,
-decoded (3-gram clean, with and without OPT int8) and scored; two fixes decoded and scored (round 2).
+decoded (3-gram clean, with and without OPT int8) and scored; two fixes (round 2) and variant (c) (round 3)
+decoded and scored without OPT.
 **Results:** at the same PER, (a) and (b) give about twice the real WER ([Results](#results-variants-a-and-b)).
 Keeping the true phoneme close behind a wrong winner closes the whole gap and overshoots; clustering errors by
 trial fixes the per-corpus pattern but not the overall WER. With both fixes, (b) comes within 3 points of real
-and is closer than (a) ([Round 2](#round-2-results-with-the-fixes)). Variant (c) (deletions and insertions too)
-is built and checked locally ([Variant (c)](#variant-c-deletions-and-insertions)); next: decode it on Colab
-(round 3), the final report.
+and is closer than (a) ([Round 2](#round-2-results-with-the-fixes)). Variant (c), which also has deletions and
+insertions, is the closest with the 3-gram: 9.04% WER vs 10.77% real ([Round 3](#round-3-results-for-variant-c)).
 
 **Inputs:** `outputs/logits/val.npz` (real posteriors + ground-truth phonemes via `LogitsFile.phoneme_ids(i)`).
 **Outputs:** simulated posteriors in the same `.npz` format, so they go through `scripts/ngram_decode.py` and
@@ -257,17 +257,13 @@ real (42.5% vs 40.1%; hurt 48% vs 43%), but the 3-gram gains more than on real d
 3.7×), consistent with the truth being too easy to recover. Missing for a full four-decoder ranking: OPT on
 `b_rc` (needs a GPU).
 
-**Answer to Q2 so far:** simulated phoneme errors can stand in for the RNN's output only if they keep three
-properties of real errors: the correct phoneme stays close behind a wrong winner (sets the WER level), errors
-concentrate in hard trials (sets the per-corpus pattern), and swaps follow the RNN's confusions (closer than
-uniform once the first two hold). Matching the PER alone gives twice the real WER. Even with all three, the
-simulation is somewhat easier than real output, because the renderer underestimates competition from other
-classes.
+The answer to Q2 is at the end of [Round 3](#round-3-results-for-variant-c).
 
 ## Variant (c): deletions and insertions
 
-Variant (c) is `b_rc` plus deletions and insertions at the RNN's own rates, so comparing it with `b_rc`
-isolates the effect of the remaining 30% of errors (`--variant c`, with `--recoverable --cluster`: `c_rc`).
+Variant (c) has the RNN's own mix of swaps, deletions and insertions, where `b_rc` spends the same PER on swaps
+alone (`--variant c`, with `--recoverable --cluster`: `c_rc`). The comparison with `b_rc` is mainly about the kind
+of error, but not purely: the clustering fit is redone, so the Gamma shape also differs (0.7 vs 1.0).
 
 - **Rates (`indel_rates`).** Each label token is dropped with the RNN's deletion rate for its class (T, N, HH, K,
   R most often), instead of being swapped; after each label token a phoneme is inserted with the RNN's overall
@@ -300,13 +296,66 @@ Checked locally (`c_rc`; greedy PER 10.178%, every trial at its real length, `b_
 - The split is measured by re-aligning, which counts some insertion + deletion pairs as one swap, hence slightly
   fewer insertions than drawn.
 - The deleted phoneme's score lands on a peak frame almost always (real: 80%), a small difference.
-- The swap rank overshoot is smaller than in `b_rc` (fewer swaps), but the truth is still in the top 5 more
-  often than real.
+- The swap rank overshoot is smaller than in `b_rc`, but the truth is still in the top 5 more often than real.
+  Part of the drop is probably the re-aligned insertion + deletion pairs, which have no swap score.
 
-**Prediction:** if deletions and insertions behave like the real ones, `c_rc` should be at least as hard as
+**Prediction (written before decoding):** if deletions and insertions behave like the real ones, `c_rc` should be at least as hard as
 `b_rc` for the LM (a dropped phoneme has to be put back, not just swapped), moving its WER toward the real
 10.8%. Colab round 3 decodes `c_rc` with the 3-gram and the 1-gram (CPU), and, if GPU time allows, `c_rc` and
 `b_rc` with OPT.
+
+## Round 3: results for variant (c)
+
+Decoded on Colab 2026-12-06 on a CPU runtime (3-gram clean and uniform 1-gram, no OPT); the Colab `c_rc` config
+matches the local one. 3-gram clean:
+
+| posteriors | WER | hurt | helped | drift | truth in N-best | oracle WER |
+|---|---|---|---|---|---|---|
+| **real** | **10.77%** | 11.9% | 50.1% | 8.5% | 84.2% | 3.6% |
+| (b) | 22.12% | 39.0% | 40.3% | 12.0% | 62.8% | 8.5% |
+| `b_rc` | 7.94% | 8.2% | 62.1% | 10.5% | 92.2% | 1.8% |
+| **`c_rc`** | **9.04%** | 8.7% | 57.2% | 10.1% | 88.9% | 3.1% |
+
+| WER by corpus (trials) | Freq words (225) | Switchboard (1,037) | OpenWebText (80) | Harvard (45) | Random (39) |
+|---|---|---|---|---|---|
+| real | 3.4% | 10.2% | 14.0% | 30.3% | 40.0% |
+| `b_rc` | 3.4% | 6.9% | 12.9% | 24.2% | 31.0% |
+| `c_rc` | 3.6% | 8.0% | 16.0% | 22.8% | 38.5% |
+
+| decoder | real | `b_rc` | `c_rc` | (b) |
+|---|---|---|---|---|
+| uniform 1-gram | 40.06% | 42.49% | 42.90% | — |
+| 3-gram clean | 10.77% | 7.94% | 9.04% | 22.12% |
+| 1-gram WER / 3-gram WER | 3.7× | 5.4× | 4.7× | — |
+
+- **The prediction held in direction:** WER moves from 7.94% to 9.04%, so the gap to real shrinks from 2.8 to 1.7
+  points. With the 3-gram, all six summary metrics in the first table are closer to real than `b_rc`'s.
+- **It is not closer everywhere:** Harvard moves slightly away from real (45 trials), and OpenWebText goes from 1.1
+  points too low to 2.0 too high (80 trials). The 1-gram WER is also slightly further off (42.9% vs 42.5%; real
+  40.1%).
+- **Still too easy for the 3-gram, for two visible reasons.** The truth is in the N-best list more often than real
+  (89% vs 84%), and the simulated confidence does not track difficulty as it does in the RNN: from the most to the
+  least confident quarter of trials, real WER goes 6.3 / 7.3 / 10.5 / 18.8%, `c_rc` only 7.5 / 8.1 / 7.8 / 12.6%.
+  The renderer makes every winner equally confident whatever the trial's difficulty.
+
+**Answer to Q2:** partly. Errors that only match the RNN's PER, even with its own confusions, give twice the real
+WER and are not a usable stand-in. Adding properties measured on the real output brings the 3-gram WER to 9.04% vs
+10.77% and keeps the large 1-gram / 3-gram gap:
+
+1. the correct phoneme stays close behind a wrong winner: by far the largest effect, it sets the WER level;
+2. errors concentrate in hard trials: little effect on overall WER, but it gives the per-corpus pattern;
+3. the RNN's own confusions, and its mix of swaps, deletions and insertions: each a smaller step toward real.
+
+So simulated posteriors are good enough to compare decoders that differ a lot, but they understate absolute WER
+with a good LM by 1.7 points, and decoders that differ by less than that should be compared on real output.
+
+**Limitations to report:**
+
+- One seed per variant, so the 1.1-point step from `b_rc` to `c_rc` has no measured seed-to-seed spread.
+- The error statistics come from the val split, which is also the evaluation split (aggregates only).
+- OPT was run only on (a) and (b) (Colab GPU limit), so the four-decoder ranking is incomplete for `b_rc`, `c_rc`.
+- The two fixes were designed after seeing the (a)/(b) results, though their values come from the real posteriors
+  and were not tuned to WER.
 
 ## Next steps
 
@@ -315,7 +364,6 @@ Checked locally (`c_rc`; greedy PER 10.178%, every trial at its real length, `b_
 3. ~~Decode (a) and (b) on Colab, 3-gram clean with and without OPT~~ and 4. ~~score with `--override`
    and compare with real~~. Done; see Results.
 5. ~~Fix the two gaps above and decode them~~. Done; see Round 2.
-6. If GPU time allows: OPT on `b_rc` (3-gram and 1-gram) to complete the four-decoder ranking.
-7. ~~Variant (c): add insertions and deletions at the measured rates, on top of `b_rc`~~ (built and checked
-   locally). Decode `c_rc` on Colab (round 3) and compare with `b_rc` and real.
+6. If GPU time allows: OPT on `c_rc` (3-gram first, then 1-gram) to complete the four-decoder ranking.
+7. ~~Variant (c): insertions and deletions at the measured rates; decode and compare~~. Done; see Round 3.
 8. Optional: reduce the rank overshoot (stronger competing classes on swapped frames) and re-check WER.
