@@ -15,6 +15,7 @@ envs/                environment setup scripts
 nejm-brain-to-text/  upstream repo, pinned commit. Do not edit (see "Upstream code").
 outputs/             large generated files (logits, n-best lists). Git-ignored.
 proposal/            LaTeX proposal
+midterm/             LaTeX midterm report (+ figures/make_figures.py)
 ```
 
 ## Setup
@@ -52,12 +53,21 @@ elsewhere? Set `B2T_DATA_DIR` (or `B2T_HDF5_DIR`, `B2T_RNN_MODEL_DIR`); see [`b2
 
 | env | for | OS | setup |
 |---|---|---|---|
-| `b2txt25` | RNN inference, evaluation, most experiment code | any | `bash envs/setup_rnn_env.sh` |
+| `b2txt25` | RNN inference, evaluation, most experiment code, LaTeX reports | any | `bash envs/setup_rnn_env.sh` |
 | `b2txt25_lm` | WFST n-gram decoding + OPT-6.7B rescoring | Linux / WSL2 / Colab | `sudo apt-get install -y build-essential cmake`, then `bash envs/setup_lm_env.sh` |
 
 Only people decoding new logits (Exp 3/4) need `b2txt25_lm` plus the prebuilt LM folder in
 `nejm-brain-to-text/data/ngram_lms/`. Rebuilding LMs additionally needs `bash envs/build_lm_tools.sh`.
 Exp 2 works from the published N-best files.
+
+**Reports (LaTeX).** `b2txt25` includes [Tectonic](https://tectonic-typesetting.github.io), so no TeX
+install or Overleaf is needed. Already have the env? `conda install -n b2txt25 -c conda-forge tectonic=0.17.0`.
+
+```bash
+conda activate b2txt25
+cd midterm && tectonic midterm.tex        # -> midterm.pdf (runs BibTeX itself; first build downloads packages)
+python midterm/figures/make_figures.py    # from the repo root: rebuild report figures from results/*.json
+```
 
 **Baseline artifacts.** The val logits, every N-best decode, and the prebuilt baseline LM are on Hugging Face
 ([`chafec/cs584-b2t-baseline`](https://huggingface.co/datasets/chafec/cs584-b2t-baseline), public). Fetch
