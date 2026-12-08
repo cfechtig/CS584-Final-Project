@@ -357,6 +357,22 @@ with a good LM by 1.7 points, and decoders that differ by less than that should 
 - The two fixes were designed after seeing the (a)/(b) results, though their values come from the real posteriors
   and were not tuned to WER.
 
+## Figures
+
+`python experiments/exp3_simulated_posteriors/make_figures.py` builds these from the committed JSONs in `results/`
+(needs matplotlib; no decoding). Each is saved in `figures/` as a PDF for the report and a PNG with larger text for
+slides.
+
+| figure | shows | point to make |
+|---|---|---|
+| `exp3_simulator_diagram` | the real and simulated paths into the same decoder, with `c_rc`'s WER ("the cat" is a made-up example) | the simulator replaces the brain signals and RNN, using statistics measured on the RNN's real output |
+| `exp3_wer_by_variant` | 3-gram WER of (a), (b), `a_rc`, `b_rc`, `c_rc` against real (10.77%) | matching PER alone doubles WER; the fixes bring it below real, and `c_rc` is closest |
+| `exp3_wer_by_confidence` | 3-gram WER by confidence quarter, real vs `c_rc` | simulated confidence tracks difficulty less than the RNN's, one reason Q2 is only "partly" |
+| `override_helped_hurt` | trials helped and hurt by each Exp 1 decoder on the real output | all change about 8.5% of phonemes, but stronger LMs change them in the right direction |
+
+All simulated versions have the same PER as the RNN (10.18%). The confidence quarters are each file's own mean-entropy
+quartiles. The single-fix versions (`a_r`, `a_c`, `b_r`, `b_c`) are left out of the figure; see Round 2.
+
 ## Next steps
 
 1. ~~Corruption: (a) uniform and (b) confusion-matrix substitutions, calibrated to 10.18%.~~ Done.
