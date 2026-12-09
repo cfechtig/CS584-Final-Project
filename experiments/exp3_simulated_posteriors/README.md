@@ -8,12 +8,14 @@ the realistic variants do, the *kind* of error matters, not just the amount.
 **Status: experiments done; the report section is next.** Done: measured the real RNN output and its error statistics; a renderer that
 turns a phoneme sequence into RNN-shaped posteriors; variants (a) and (b) calibrated to the real PER,
 decoded (3-gram clean, with and without OPT int8) and scored; two fixes (round 2) and variant (c) (round 3)
-decoded and scored without OPT.
+decoded and scored without OPT; OPT on variant (c) with both LMs (round 4).
 **Results:** at the same PER, (a) and (b) give about twice the real WER ([Results](#results-variants-a-and-b)).
 Keeping the true phoneme close behind a wrong winner closes the whole gap and overshoots; clustering errors by
 trial fixes the per-corpus pattern but not the overall WER. With both fixes, (b) comes within 3 points of real
 and is closer than (a) ([Round 2](#round-2-results-with-the-fixes)). Variant (c), which also has deletions and
 insertions, is the closest with the 3-gram: 9.04% WER vs 10.77% real ([Round 3](#round-3-results-for-variant-c)).
+With OPT it keeps the real ranking of all four decoders, and 3-gram + OPT gives 7.40% vs 8.09% real
+([Round 4](#round-4-opt-on-variant-c), [Answer to Q2](#answer-to-q2)).
 
 **Inputs:** `outputs/logits/val.npz` (real posteriors + ground-truth phonemes via `LogitsFile.phoneme_ids(i)`).
 **Outputs:** simulated posteriors in the same `.npz` format, so they go through `scripts/ngram_decode.py` and
@@ -254,10 +256,8 @@ quota limit stopped the OPT decodes, so round 2 is 3-gram clean for all six fixe
 The ranking is preserved wherever both decoders were run: the 1-gram is far worse than the 3-gram on `b_rc`
 as on real data, and OPT improves on the 3-gram for (a), (b) and real. On `b_rc` the 1-gram is close to
 real (42.5% vs 40.1%; hurt 48% vs 43%), but the 3-gram gains more than on real data (5.4× lower WER vs
-3.7×), consistent with the truth being too easy to recover. Missing for a full four-decoder ranking: OPT on
-`b_rc` (needs a GPU).
-
-The answer to Q2 is at the end of [Round 3](#round-3-results-for-variant-c).
+3.7×), consistent with the truth being too easy to recover. OPT was never run on `b_rc`; round 4 ran it on
+`c_rc` instead, which completes the four-decoder ranking there.
 
 ## Variant (c): deletions and insertions
 
@@ -338,22 +338,55 @@ matches the local one. 3-gram clean:
   least confident quarter of trials, real WER goes 6.3 / 7.3 / 10.5 / 18.8%, `c_rc` only 7.5 / 8.1 / 7.8 / 12.6%.
   The renderer makes every winner equally confident whatever the trial's difficulty.
 
-**Answer to Q2:** partly. Errors that only match the RNN's PER, even with its own confusions, give twice the real
+## Round 4: OPT on variant (c)
+
+Decoded on Colab 2026-12-08 (T4 GPU, OPT-6.7B int8, same decoder settings as the earlier OPT runs) with a one-off
+notebook that ran the same commands as `colab_decode.ipynb`: it regenerated `c_rc` (config identical to the
+committed one), decoded, and scored only after all 1,426 trials were present. Checked locally afterwards: the
+N-best lists match the round 3 decodes exactly (OPT only reorders them), and rescoring the downloaded decodes here
+gives the same metrics. Results: `results/exp3/exp3_sim_c_rc_{3gram_clean,1gram}_opt-int8.json`.
+
+| decoder | real WER | `c_rc` WER | `c_rc` − real | real hurt / helped | `c_rc` hurt / helped |
+|---|---|---|---|---|---|
+| uniform 1-gram | 40.06% | 42.90% | +2.8 | 43.1% / 21.0% | 50.1% / 24.3% |
+| 1-gram + OPT | 21.14% | 25.02% | +3.9 | 30.0% / 34.2% | 34.8% / 34.6% |
+| 3-gram clean | 10.77% | 9.04% | −1.7 | 11.9% / 50.1% | 8.7% / 57.2% |
+| 3-gram + OPT | **8.09%** | **7.40%** | −0.7 | 7.3% / 55.1% | 5.3% / 60.3% |
+
+- **The four-decoder ranking is reproduced:** 1-gram > 1-gram + OPT > 3-gram > 3-gram + OPT on both, and OPT helps
+  with both n-gram LMs, as on real output.
+- **OPT's gain is smaller on simulated data,** as it was for (a) and (b): it removes 18% of the 3-gram's errors vs
+  25% real (−1.6 vs −2.7 points), and 42% vs 47% of the 1-gram's (−17.9 vs −18.9 points). A plausible reason is the
+  one above: with the truth in the N-best list more often, the 3-gram already picks it more often, leaving OPT less
+  to fix.
+- **The error in absolute WER depends on the decoder:** simulated output is too easy with the 3-gram (−1.7, −0.7
+  with OPT) but too hard with the 1-gram (+2.8, +3.9 with OPT). The steps between decoders are therefore distorted:
+  1-gram + OPT to 3-gram is 10.4 points real but 16.0 simulated.
+- **The confidence pattern is still flatter than real** with OPT: WER by confidence quarter 5.7 / 6.6 / 6.6 / 10.5%
+  vs real 4.4 / 5.5 / 7.7 / 14.6%.
+- **On random word sequences the OPT decode's errors are again more fluent than the truth,** as on real output:
+  GPT-2 fluency gain +1.16 nats/token (95% CI +0.58 to +1.72, n = 31) vs real +0.99 (+0.52 to +1.48, n = 37).
+
+## Answer to Q2
+
+**Partly.** Errors that only match the RNN's PER, even with its own confusions, give twice the real
 WER and are not a usable stand-in. Adding properties measured on the real output brings the 3-gram WER to 9.04% vs
-10.77% and keeps the large 1-gram / 3-gram gap:
+10.77% (7.40% vs 8.09% with OPT) and reproduces the ranking of all four decoders:
 
 1. the correct phoneme stays close behind a wrong winner: by far the largest effect, it sets the WER level;
 2. errors concentrate in hard trials: little effect on overall WER, but it gives the per-corpus pattern;
 3. the RNN's own confusions, and its mix of swaps, deletions and insertions: each a smaller step toward real.
 
-So simulated posteriors are good enough to compare decoders that differ a lot, but they understate absolute WER
-with a good LM by 1.7 points, and decoders that differ by less than that should be compared on real output.
+So simulated posteriors are good enough to rank decoders that differ a lot, but not to predict absolute WER (off by
+0.7 to 3.9 points, in a direction that depends on the decoder) or the size of a small gain: OPT's 2.7-point gain on
+the 3-gram shows up as 1.6. Decoders that differ by a few points should be compared on real output.
 
 **Limitations to report:**
 
 - One seed per variant, so the 1.1-point step from `b_rc` to `c_rc` has no measured seed-to-seed spread.
 - The error statistics come from the val split, which is also the evaluation split (aggregates only).
-- OPT was run only on (a) and (b) (Colab GPU limit), so the four-decoder ranking is incomplete for `b_rc`, `c_rc`.
+- OPT was run on (a), (b) and `c_rc`, not on `b_rc` or the single-fix versions (Colab GPU limit), so the
+  four-decoder ranking is complete only for `c_rc`.
 - The two fixes were designed after seeing the (a)/(b) results, though their values come from the real posteriors
   and were not tuned to WER.
 
@@ -380,6 +413,7 @@ quartiles. The single-fix versions (`a_r`, `a_c`, `b_r`, `b_c`) are left out of 
 3. ~~Decode (a) and (b) on Colab, 3-gram clean with and without OPT~~ and 4. ~~score with `--override`
    and compare with real~~. Done; see Results.
 5. ~~Fix the two gaps above and decode them~~. Done; see Round 2.
-6. If GPU time allows: OPT on `c_rc` (3-gram first, then 1-gram) to complete the four-decoder ranking.
+6. ~~If GPU time allows: OPT on `c_rc` (3-gram first, then 1-gram) to complete the four-decoder ranking~~. Done;
+   see Round 4.
 7. ~~Variant (c): insertions and deletions at the measured rates; decode and compare~~. Done; see Round 3.
 8. Optional: reduce the rank overshoot (stronger competing classes on swapped frames) and re-check WER.
