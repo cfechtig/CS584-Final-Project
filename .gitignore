@@ -25,6 +25,8 @@ __pycache__/
 # Data and large generated artifacts (never commit; see README "Data")
 /data/
 /outputs/
+/results/exp3/outputs/
+/results/exp3/check/
 *.hdf5
 *.h5
 *.npz

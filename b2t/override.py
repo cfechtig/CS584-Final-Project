@@ -18,6 +18,18 @@ _g2p = None
 _gpt2 = None
 
 
+def _ensure_nltk_tagger() -> None:
+    """NLTK >= 3.8.2 looks for `averaged_perceptron_tagger_eng`, which g2p_en does not download."""
+    import nltk
+    try:
+        nltk.data.find("taggers/averaged_perceptron_tagger_eng")
+    except LookupError:
+        try:
+            nltk.download("averaged_perceptron_tagger_eng", quiet=True)
+        except Exception:  # older NLTK: the resource doesn't exist and isn't needed
+            pass
+
+
 def sentence_to_phoneme_ids(sentence: str) -> list[int]:
     """Sentence -> RNN phoneme ids, '|' after every word (same recipe as the dataset's labels)."""
     global _g2p
@@ -26,7 +38,8 @@ def sentence_to_phoneme_ids(sentence: str) -> list[int]:
         return []
     if _g2p is None:
         from g2p_en import G2p
-        _g2p = G2p()
+        _g2p = G2p()  # downloads the NLTK data it knows about
+        _ensure_nltk_tagger()
     ids = []
     for p in _g2p(text):
         if p == " ":
