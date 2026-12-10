@@ -47,7 +47,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Measuring LM override and simulating decoder errors.} WER counts errors but does not say which part of a system made them. In end-to-end ASR, \citet{frieske2024hallucinations} separate \emph{hallucinations}, fluent outputs unrelated to the input, from phonetic errors, and show that WER cannot tell the two apart. \citet{koenecke2024careless} found invented phrases in about 1\% of Whisper transcriptions, more often for speakers with long pauses, a symptom of aphasia. Both judge the output against the input from outside the model. A two-stage BCI also exposes the neural network's own phoneme output, so we can measure override directly, as the LM's departure from that evidence. Simulated recognition errors are widely used to train language-understanding and dialog systems from text when real recognizer output is scarce, for example by sampling word confusions learned from an ASR system \citep{simonnet2018simulating}; \citet{fazelzarandi2019investigation} compare simulation at the audio, phoneme and text level. These studies judge a simulator by how much it helps a downstream task. We instead ask whether simulated phoneme posteriors reproduce a decoder's WER and the ranking of decoders, a test we did not find for speech BCIs.
 
-\textbf{Electrode loss.} For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that measures how the LM's contribution changes as channels are lost in an intracortical speech decoder, which is what Q3 asks. \fillin{Smit}{update if needed.}
+\textbf{Electrode loss.} For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that removes channels at test time from an intracortical speech decoder while measuring how much the LM contributes at each level, which is what Q3 asks.
 
 \subsection{Challenges}
 \textbf{LM memory.} The paper's 3-gram and 5-gram decoding graphs need about 60\,GB and 300\,GB of RAM, more than any team member has. The 1-gram that ships with the code fits, but we found it is \emph{uniform}: every word in the 125k vocabulary gets the same probability, so it cannot prefer ``you'' over ``ewe'' and is not a meaningful baseline. We rebuilt the paper's LM on a 1\% random sample of the same corpus (Section~\ref{sec:proxy}); decoding with it needs about 5\,GB of RAM.
@@ -56,7 +56,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Hardware and software.} The Kaldi decoder is a compiled Linux extension, so decoding runs under WSL2 or Colab. OPT-6.7B in fp16 needs about 13.4\,GB of GPU memory, so we run it in 8-bit \citep{dettmers2022llmint8}, which fits in about 8\,GB and changes its scores slightly.
 
-\textbf{Electrode degradation.} Scripted downloads of the dataset from Dryad are now blocked by a bot check, including the upstream download script, so we fetched the files through the signed storage links issued to a browser session and verified them against Dryad's SHA-256 digests. In the first clustered sweep, the failed array was chosen by random seed, and two of three seeds picked the same array, so two arrays were never tested; we reran the sweep with each array chosen explicitly and discarded the seeded runs. For the retrained decoder, upstream training and evaluation smooth the features with different padding and so produce different numbers of output frames, and training randomly trims the start of each trial; we built the frame labels with the training padding and disabled the trimming for both retrained models. \fillin{Smit}{update, and shorten to the challenges that matter for the final result.}
+\textbf{Electrode degradation.} Scripted downloads of the dataset from Dryad are now blocked by a bot check, including the upstream download script, so we fetched the files through the signed storage links issued to a browser session and verified them against Dryad's SHA-256 digests. In the first clustered sweep, the failed array was chosen by random seed, and two of three seeds picked the same array, so two arrays were never tested; we reran the sweep with each array chosen explicitly and discarded the seeded runs. Measuring the LM's contribution needs every damaged run (43 in the LM sweep) decoded at 32 weight settings, about 2 million decodes. To make that practical on the cluster's CPUs, we decoded the damaged output with a lighter lexicon-constrained beam search and public n-gram LMs, in which the LM weight is a decoding option rather than part of a compiled graph. It is weaker in absolute terms (13.88\% clean WER against 10.77\% for the shared 3-gram), so Experiment~4 compares damage levels within one decoder rather than against Experiment~1.
 
 \textbf{Comparing decoded text with phoneme evidence.} The override metrics need decoded sentences in the same phoneme form as the dataset's labels. Following the labels' recipe with the g2p\_en converter \citep{park2019g2pe} reproduces 93.5\% of the validation label sequences exactly (0.34\% PER overall). Because words with several pronunciations could make a word-perfect decode look like an error, word-perfect decodes use the labels directly.
 
@@ -66,7 +66,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \subsection{Contributions}
 \label{sec:contrib}
-Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} \fillin{Ivan}{one or two sentences.} \textbf{(4) LM-override metrics.} We measure separately how much a decoder changes the neural network's phoneme output and whether each change helps or hurts. All four Experiment~1 decoders change about 8.5\% of the phonemes, but stronger LMs change them in the right direction far more often, and on random word sequences their errors read as more natural English than what the participant attempted. \textbf{(5) Simulated posteriors (Experiment 3).} We build a simulator that turns true phoneme sequences into posteriors shaped like the RNN's, at the RNN's error rate. Matching the error rate alone doubles WER; also matching how close the correct phoneme stays and where errors fall brings the simulated WER within 1.7 points of the real one and reproduces the ranking of four decoders. \textbf{(6) Electrode degradation (Experiment 4).} \fillin{Smit}{one or two sentences.}
+Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} \fillin{Ivan}{one or two sentences.} \textbf{(4) LM-override metrics.} We measure separately how much a decoder changes the neural network's phoneme output and whether each change helps or hurts. All four Experiment~1 decoders change about 8.5\% of the phonemes, but stronger LMs change them in the right direction far more often, and on random word sequences their errors read as more natural English than what the participant attempted. \textbf{(5) Simulated posteriors (Experiment 3).} We build a simulator that turns true phoneme sequences into posteriors shaped like the RNN's, at the RNN's error rate. Matching the error rate alone doubles WER; also matching how close the correct phoneme stays and where errors fall brings the simulated WER within 1.7 points of the real one and reproduces the ranking of four decoders. \textbf{(6) Electrode degradation (Experiment 4).} We remove electrodes from the real recordings at test time and tune the LM weight separately at every damage level. The LM removes a steady 30 WER points until phoneme error passes about 20\%, then its contribution collapses; the best weight barely moves, and the network stays confident as it fails. GPT-2 rescoring helps on average but makes random word sequences worse at every damage level, the clearest sign of LM override we found.
 
 \section{Problem Formulation}
 \label{sec:problem}
@@ -109,7 +109,7 @@ Drift is how much the decoder changes the RNN's evidence, and the helped and hur
 \alpha\, x_{t,c} + \varepsilon_{t,c}, \quad \varepsilon_{t,c} \sim \mathcal{N}(0, \sigma^2) & \text{(weakened and noisy)}
 \end{cases}
 \end{equation}
-with $\alpha = 0.3$ and $\sigma = 0.5$. The features are already z-scored, so zero does not mean ``no signal'': it asserts exactly average activity. \fillin{Smit}{update if the damage model or its settings changed.}
+with $\alpha = 0.3$ and $\sigma = 0.5$. The features are already z-scored, so zero does not mean ``no signal'': it asserts exactly average activity. To measure the LM's share of the decoding directly, we decode each damaged output at a range of LM weights $\lambda$ in Equation~\ref{eq:map}, choose the best $\lambda^*$ on held-out trials, and define the \emph{LM gain} as $\mathrm{WER}(\lambda = 0) - \mathrm{WER}(\lambda^*)$, where $\lambda = 0$ still restricts the output to dictionary words but gives no preference among them. Q3 then asks how $\lambda^*$ and the LM gain change with $|E|$.
 
 \section{Methods}
 \subsection{Shared pipeline}
@@ -155,9 +155,15 @@ Figure~\ref{fig:exp3diagram} shows the design. The simulator replaces the record
 
 \subsection{Experiment 4: simulated electrode degradation}
 \label{sec:exp4-method}
-We apply the damage in Section~2 to the raw features of each validation trial, before the RNN's Gaussian smoothing, and run the frozen RNN at test time. We vary the number of failed electrodes $|E| \in \{8, 16, 32, 64, 96, 128, 192\}$ of 256. In \emph{random} mode, $E$ is a random subset, with three seeds per level. In \emph{clustered} mode, electrodes fail in order starting at a chosen array and continue into the next, for each of the four arrays. The failed set is fixed for the whole run, because a broken electrode stays broken across sentences, while the noise is drawn fresh for each trial. Damage at test time with a frozen network isolates what happens when a deployed decoder loses channels it depends on, and keeping the real recordings means the damage is the only thing that changes between conditions. We use clustered failures because a whole array can fail at once. We report greedy PER and mean posterior entropy, the latter as a first measure of confidence. The noisy condition is a single setting so far. Calibration against real sessions is planned, not done: we will tune the damage to match a late session's error rate, then check whether it also reproduces quantities we did not tune, namely the phoneme confusion pattern, posterior entropy and per-phoneme errors.
+We apply the damage in Section~2 to the raw features of each validation trial, before the RNN's Gaussian smoothing, and run the frozen RNN at test time. We vary the number of failed electrodes $|E| \in \{8, 16, 32, 64, 96, 128, 192\}$ of 256. In \emph{random} mode, $E$ is a random subset, with three seeds per level. In \emph{clustered} mode, electrodes fail in order starting at a chosen array and continue into the next, for each of the four arrays. The failed set is fixed for the whole run, because a broken electrode stays broken across sentences, while the noise is drawn fresh for each trial. Damage at test time with a frozen network isolates what happens when a deployed decoder loses channels it depends on, and keeping the real recordings means the damage is the only thing that changes between conditions. We use clustered failures because a whole array can fail at once. In total we ran 70 damaged conditions plus the clean reference: 21 random dead, 21 random noisy (the same electrode sets) and 28 clustered dead. For each we report greedy PER and mean per-frame posterior entropy, a measure of the network's confidence.
 
-As an exploratory extension, we retrained the decoder with cross-entropy (CE) to test whether a better-calibrated network degrades more honestly, following \citet{huang2026cocontrol}. CTC forced alignment with the frozen RNN gives each frame of the training and validation trials a label (9,498 trials aligned, none failed). We then trained a CE model and a matched CTC control with the upstream recipe (120,000 batches), changing only the loss and disabling random trimming in both. \fillin{Smit}{update the two paragraphs above: final conditions, how the damaged output was decoded with the LM, calibration, and any ``planned'' or ``so far'' wording.}
+\textbf{Decoding the damaged output.} The clean reference and the 42 random runs were decoded with a lexicon-constrained CTC beam search (flashlight-text, beam 50) with a KenLM n-gram \citep{heafield2011kenlm}. The lexicon holds the CMUdict pronunciations of every word in the LM's vocabulary, without stress marks; validation sentences were not used to build it, and only 0.28\% of reference words are missing from it. Our main LM is the public pruned LibriSpeech 3-gram \citep{panayotov2015librispeech} (66k-word lexicon); we repeated the sweep with the SpeechBrain English 5-gram (77k words) to check that the conclusions do not depend on n-gram order. Each run is decoded at every LM weight $\lambda \in \{0, 0.5, 1, 1.5, 2, 3, 4, 6\}$ crossed with a word insertion bonus in $\{-1, 0, 1, 2\}$. Settings are chosen on even trials and scored on odd ones and vice versa, so no reported WER is tuned on the trials it scores. Words are compared upper-case with punctuation and apostrophes removed, because the 5-gram stores contractions without apostrophes. This decoder trades absolute accuracy for a weight that can be swept: its clean WER is 13.88\% (3-gram) and 13.34\% (5-gram), against 10.77\% for the shared WFST 3-gram.
+
+\textbf{LLM rescoring under damage.} To test a stronger LM, the 3-gram search (weight 4, beam 100) keeps the 10 best distinct sentences per trial, GPT-2 small \citep{radford2019language} scores each one, and the decoder picks the candidate with the best first-pass score $+\,\alpha \times$ GPT-2 log-probability $+\,\beta \times$ length, with $\alpha$ and $\beta$ tuned 2-fold as above. This mirrors Equation~\ref{eq:rescore} at a smaller scale. We ran it on the dead-electrode runs and report, per damage level, how often GPT-2 picks a different sentence than the 3-gram alone, and whether that change lowered (helped) or raised (hurt) the sentence's word errors, a sentence-level analogue of the override metrics.
+
+\textbf{Why this design answers Q3.} The recordings, the RNN and the decoder are identical across conditions; only the damage changes. Sweeping $\lambda$ at every level separates two outcomes. If the network grows uncertain as it loses channels, the best weight should rise and the LM should keep recovering intent. If it stays confident while it grows wrong, no weight can recover intent and the LM's contribution should fall. Random word sequences, where an LM has no legitimate prior, show whether the LM's added fluency becomes override. We did not calibrate the damage against real late sessions, so the damage levels are not mapped to months of recording.
+
+As an exploratory extension, we retrained the decoder with cross-entropy (CE) to test whether a better-calibrated network degrades more honestly, following \citet{huang2026cocontrol}. CTC forced alignment with the frozen RNN gives each frame of the training and validation trials a label (9,498 trials aligned, none failed). We then trained a CE model and a matched CTC control with the upstream recipe (120,000 batches), changing only the loss and disabling random trimming in both, after building the frame labels with the training-time padding, which differs from evaluation.
 
 \subsection{Implementation details}
 \label{sec:impl}
@@ -178,7 +184,7 @@ WFST search & 125k-word vocabulary, neural score scale 0.325, blank penalty 90, 
 OPT rescoring & OPT-6.7B, 8-bit weights, LLM score weight 0.55. \\
 Experiment 2 models & \fillin{Ivan}{models, LoRA rank, learning rate, batch size, epochs, model selection} \\
 Experiment 3 simulator & Target PER 10.178\% (bisection, 30 steps). Scale $\theta$: (a) 0.1325, (b) 1.4506, \texttt{a\_rc} 0.1439, \texttt{b\_rc} 1.5521, \texttt{c\_rc} 1.0822. Gamma shape 1.0 for (a) and (b), 0.7 for (c). Confusion smoothing 0.1 per pair. Seed 0 for every file; one file per version. \\
-Experiment 4 models & \fillin{Smit}{damage settings, seeds, CE/CTC retraining settings if reported} \\
+Experiment 4 damage and decoding & Electrodes affected 8, 16, 32, 64, 96, 128, 192 of 256; random sets from seeds 0--2 (same sets for dead and noisy), clustered from each of the 4 arrays; noisy: $\alpha = 0.3$, $\sigma = 0.5$, noise seed $+10{,}000$. Decoder: flashlight-text lexicon beam search, beam 50, beam threshold 25; LM weight $\{0, 0.5, 1, 1.5, 2, 3, 4, 6\}$ $\times$ word bonus $\{-1, 0, 1, 2\}$, 2-fold selection. GPT-2 small: 10-best from 3-gram weight 4, beam 100; $\alpha \in [0, 3]$, $\beta \in [0, 4]$, 2-fold. CE and CTC retraining: upstream recipe, 120,000 batches, random trimming off. \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -206,7 +212,7 @@ Test & 1,450 & 41 & 18.3 & Not used (no public labels) \\
 
 \textbf{LM text.} We stream the full OpenWebText2 corpus\footnote{\url{https://huggingface.co/datasets/segyges/OpenWebText2}} (17.1M documents, 29\,GB compressed) once, normalize every document, write a seeded 1\% sample of documents, and record how often each validation sentence occurs anywhere in the corpus. Overlap by source: 80/80 OpenWebText2, 44/45 Harvard, 239/1,037 Switchboard (mostly short lines such as ``of course''), 26/225 frequent-word, 0/39 random.
 
-\textbf{Released artifacts.} The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} \fillin{All}{if your experiment used the train split or other data, say so here and in Table~\ref{tab:data}, with a link.}
+\textbf{Released artifacts.} The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} Experiment~4 also uses the train split, only for the exploratory CE and CTC retraining; its damage summaries are in \texttt{results/exp4/}. \fillin{All}{if your experiment used the train split or other data, say so here and in Table~\ref{tab:data}, with a link.}
 
 \subsection{Experiment 1: n-gram baselines}
 \label{sec:exp1}
@@ -411,23 +417,92 @@ Noisy & 10.51 & 10.76 & 11.16 & 12.73 & 13.57 & 15.06 & 19.43 \\
 
 \textbf{Dead electrodes.} Small losses are tolerated: zeroing 32 electrodes (12.5\%) costs about 2.3 points. Error then accelerates, reaching 27.20\% with half the electrodes gone and 52.97\% with a quarter left. Halving the electrodes multiplies PER by about 2.7. That is steeper than the roughly 1.75-fold increase implied by the electrode-count scaling of \citet{willett2023high}, whose models were retrained at each count. The comparison is only directional, since it uses WER from a different participant.
 
-\textbf{Noisy electrodes.} Weakened, noisy electrodes hurt far less than zeroed ones: 19.43\% against 52.97\% at 192 electrodes. The network still extracts useful signal from channels that keep only 30\% of their amplitude. This result holds for one setting of the noise model, and it does not yet separate lost information from the misleading effect of zeros; a pure-noise condition with no remaining signal will test that.
+\textbf{Noisy electrodes.} Weakened, noisy electrodes hurt far less than zeroed ones: 19.43\% against 52.97\% at 192 electrodes. The network still extracts useful signal from channels that keep only 30\% of their amplitude. This result holds for one setting of the noise model, and it does not separate lost information from the misleading effect of zeros; a pure-noise condition with no remaining signal would test that.
 
 \textbf{Ablation by array.} Array importance is very uneven. Losing dorsal 6v costs under one point (11.14\%), while losing area 4, ventral 6v or 55b gives 16.16\%, 25.64\% and 27.82\%. Random loss of 64 electrodes (16.86\%) falls within this range, so a single damage curve hides how much depends on where the failure occurs. With only one array left, ventral 6v alone gives 45.15\%, 55b 55.80\%, area 4 60.49\% and dorsal 6v 79.77\%.
 
-\textbf{Confidence.} Mean posterior entropy barely moves as error rises five-fold: 0.035 nats on clean data and 0.043--0.049 at 192 zeroed random electrodes. This is consistent with \citet{huang2026cocontrol}, but it is preliminary, because most frames are confidently blank and dominate the average.
+\textbf{Confidence.} Mean posterior entropy barely moves as error rises five-fold: 0.035 nats on clean data and 0.043--0.049 at 192 zeroed random electrodes, out of a possible $\ln 41 \approx 3.7$. This is consistent with \citet{huang2026cocontrol}. The average includes blank frames, which are confidently predicted and make up most frames, so it understates uncertainty on phoneme frames; entropy on non-blank frames is the stricter test.
 
-\textbf{Retrained decoders.} The matched CTC control reached 10.21\% best validation PER, close to the upstream 10.1\%, and the CE model reached 13.81\%, so CE is less accurate on clean data under this recipe. We have not yet tested either under damage, so we cannot yet say whether CE fails more gracefully.
+\textbf{Retrained decoders.} The matched CTC control reached 10.21\% best validation PER, close to the upstream 10.1\%, and the CE model reached 13.81\%, so CE is less accurate on clean data under this recipe. We did not test either under damage, so whether CE fails more gracefully remains open.
 
-\fillin{Smit}{update the section above, and add the LM decoding results on damaged recordings (WER and override metrics by damage level) and the answer to Q3. Please also commit the code and result files to the repository.}
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 4: LM contribution under random electrode damage (3-gram, validation, 1,426 trials; mean of three electrode sets). No LM = $\lambda = 0$ (dictionary words, no LM prior); LM = best $\lambda^*$ and word bonus, both chosen 2-fold. Gain = no LM $-$ LM, in WER points. $\lambda^*$ is the mean selected weight. Entropy in nats per frame.}
+\label{tab:exp4lm}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rcccccc@{\hskip 10pt}cccc@{}}
+\toprule
+& \multicolumn{6}{c}{Dead (zeroed)} & \multicolumn{4}{c}{Noisy (30\% + noise)} \\
+\cmidrule(r){2-7} \cmidrule(l){8-11}
+$|E|$ & PER & No LM & LM & Gain & $\lambda^*$ & Entropy & PER & No LM & LM & Gain \\
+\midrule
+0   & 10.19 & 44.22 & 13.88 & 30.3 & 3.0 & 0.035 & 10.19 & 44.22 & 13.88 & 30.3 \\
+8   & 10.84 & 45.12 & 14.80 & 30.3 & 3.7 & 0.035 & 10.51 & 44.64 & 14.38 & 30.3 \\
+16  & 11.46 & 45.80 & 15.49 & 30.3 & 3.5 & 0.035 & 10.76 & 45.24 & 14.75 & 30.5 \\
+32  & 12.49 & 47.38 & 16.68 & 30.7 & 4.0 & 0.036 & 11.16 & 45.97 & 15.08 & 30.9 \\
+64  & 16.86 & 52.98 & 22.70 & 30.3 & 4.0 & 0.038 & 12.73 & 47.98 & 17.03 & 30.9 \\
+96  & 20.62 & 57.97 & 28.16 & 29.8 & 4.0 & 0.039 & 13.57 & 48.98 & 18.03 & 31.0 \\
+128 & 27.20 & 65.87 & 38.32 & 27.6 & 4.0 & 0.041 & 15.06 & 51.51 & 20.58 & 30.9 \\
+192 & 52.97 & 88.42 & 75.72 & 12.7 & 3.8 & 0.045 & 19.43 & 56.67 & 26.89 & 29.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/exp4_lm_gain.pdf}
+\caption{Left: WER with no LM, with the 3-gram and with GPT-2 rescoring, and greedy PER, as random electrodes are zeroed. Right: LM gain (no-LM minus LM WER) against greedy PER for dead and noisy electrodes; the two curves fall on top of each other. Means of three electrode sets.}
+\label{fig:exp4lm}
+\end{figure}
+
+\textbf{The LM's contribution holds, then collapses.} Table~\ref{tab:exp4lm} and Figure~\ref{fig:exp4lm} give WER with and without the LM at every damage level. Up to 96 dead electrodes, the 3-gram removes about 30 WER points at every level, so it keeps pace with the damage. Past a phoneme error of about 20\%, its contribution falls: 27.6 points at 128 dead electrodes and 12.7 at 192. As a share of the errors it could remove (the no-LM WER), the gain falls from 69\% on clean data to 42\% at 128 and 14\% at 192 dead electrodes.
+
+\textbf{The best LM weight does not climb with damage.} The selected weight is 3 on clean data, 3.5--3.7 at 8--16 dead electrodes, and 4 from 32 up (3.8 at 192), while PER rises five-fold. A weight that tracked the information lost would keep rising. Together with the nearly constant entropy, this points to the second of the outcomes we set out to separate: damaged input produces \emph{confidently wrong} posteriors rather than uncertain ones, so trusting the LM more cannot recover intent. The grid has no points between 4 and 6, so a slow rise within that interval cannot be ruled out.
+
+\textbf{How channels fail matters only through phoneme error.} Noisy and dead electrodes at the same PER give the same gain (Figure~\ref{fig:exp4lm}, right): 192 noisy and 96 dead electrodes (PER 19.4\% and 20.6\%) both give 29.8 points, and 128 noisy and 64 dead (15.1\% and 16.9\%) give 30.9 and 30.3. Noisy channels look benign only because they cost less phoneme accuracy per electrode.
+
+\textbf{A larger n-gram helps only when the evidence is good.} The 5-gram is 0.5 points better than the 3-gram on clean data (13.34\% vs.\ 13.88\%), 0.3 at 64 dead electrodes, and 0.1 at 128 and 192, and its best weight shows the same plateau (3.5 clean, 4 from 64 up). A stronger n-gram cannot recover what the phoneme evidence lost.
+
+\textbf{Steeper than retraining.} With the 3-gram, doubling the live electrodes multiplies WER by 0.51 (64 to 128 live) and 0.36 (128 to 256 live); the 5-gram gives 0.50 and 0.35. The retrained models of \citet{willett2023high} gave about 0.57 per doubling. Our test-time curve is steeper, especially near full count, which fits a network losing channels it depends on rather than one that never learned to use them. The decoders and participants differ, so only the ratios are comparable.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 4: GPT-2 small rescoring of the 3-gram's 10 best sentences under dead-electrode damage (validation, mean of three electrode sets). Best of 10 = always picking the best candidate. Changed = GPT-2 picked a different sentence than the 3-gram alone; helped / hurt = that sentence's word errors went down / up (\% of all sentences). Random words: WER on the 39 random word sequences per run.}
+\label{tab:exp4gpt2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rcccccccc@{}}
+\toprule
+& \multicolumn{3}{c}{WER (\%)} & & & & \multicolumn{2}{c}{Random words (\%)} \\
+\cmidrule(r){2-4} \cmidrule(l){8-9}
+Dead & 3-gram & + GPT-2 & Best of 10 & Changed & Helped & Hurt & 3-gram & + GPT-2 \\
+\midrule
+0   & 13.69 & 11.71 & 9.47  & 28.0 & 14.5 & 2.8 & 37.0  & 39.5 \\
+32  & 16.33 & 14.09 & 11.56 & 36.4 & 17.4 & 3.9 & 43.7  & 45.5 \\
+64  & 22.25 & 19.88 & 16.91 & 44.3 & 18.5 & 4.6 & 57.0  & 58.5 \\
+96  & 27.67 & 25.34 & 21.92 & 49.5 & 18.6 & 5.4 & 66.2  & 66.8 \\
+128 & 37.74 & 35.94 & 31.71 & 55.9 & 16.4 & 6.2 & 78.7  & 79.3 \\
+192 & 75.37 & 74.67 & 69.87 & 42.6 & 7.6  & 3.7 & 105.7 & 106.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{GPT-2 helps on average.} Table~\ref{tab:exp4gpt2} adds GPT-2 rescoring. On clean data it cuts WER by 2.0 points (13.69\% to 11.71\%), close to OPT's 2.7-point gain on the shared 3-gram (Table~\ref{tab:exp1}). It keeps adding about 2 points up to 96 dead electrodes, then 1.8 at 128 and 0.7 at 192, the same collapse point as the n-gram's gain. Its tuned weight $\alpha$ rises from 1.25 on clean data to about 1.9 at 8--96 dead electrodes and drops to 0.5 at 192, where tuning backs off a model that has stopped helping. Even a perfect choice among the 10 candidates would give 9.47\% clean and 69.87\% at 192 dead electrodes: when the search never proposes the right sentence, no rescorer can recover it.
+
+\textbf{As channels die, GPT-2 replaces more and corrects less.} The share of sentences GPT-2 changes rises from 28\% on clean data to 56\% at 128 dead electrodes, while the share of its changes that improve the sentence falls from 52\% to 29\% (18\% at 192). The ratio of helped to hurt sentences falls from 5.2 to 2.7 (128 dead) and 2.0 (192 dead).
+
+\textbf{Override on random word sequences.} The n-gram LMs never made random word sequences worse on balance: their gain there is positive at every level, though much smaller than on Switchboard (13.0 vs.\ 30.7 points clean, 9.7 vs.\ 28.3 at 128 dead electrodes; Appendix~\ref{app:exp4}). GPT-2 does: it raises WER on random word sequences at every damage level (37.0\% to 39.5\% clean), and on clean data it hurts 18\% of them and helps 5\%, while on every other corpus it helps more than it hurts. Typical changes replace an unusual but correctly decoded word with a common one (``argue'' with ``or'', ``throw'' with ``through''), and under damage GPT-2 also rewrites correct 3-gram output into more typical phrasing (``he didn't just say'' to ``he did not say''; Appendix~\ref{app:exp4}). With 39 random sequences per run the per-level differences are small, but the direction is the same at all eight levels.
+
+\textbf{Answer to Q3.} The LM's contribution does not grow as the signal degrades. With n-gram LMs it stays constant, about 30 WER points, until greedy PER reaches about 20\%, and then collapses, whether the electrodes die or become noisy. The best LM weight barely moves, because the network stays confident while its output grows wrong, so no weight can recover what was attempted. A stronger LM still helps on average, but as channels die it changes more sentences and improves fewer of them, and on random word sequences, where it has no legitimate prior, it makes the output worse at every level. A degraded speech BCI therefore fails confidently rather than gracefully, which is hard for its user to detect.
 
 \section{Conclusions}
 \label{sec:conclusion}
 \textbf{Task and approach.} We studied the second stage of a speech brain-computer interface, which turns phoneme probabilities decoded from neural activity into text. The main difficulty is balance: the neural evidence is noisy, so a strong LM is needed, but a strong LM can also replace what the user attempted with something more common. We built a shared, reproducible pipeline around a public dataset and a fixed pretrained RNN, and used it to compare LM decoders (Q1), simulated decoder errors (Q2) and degraded recordings (Q3).
 
-\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. \fillin{Ivan}{main finding of Experiment 2 and the answer to Q1.} Our override metrics show that stronger LMs do not change the RNN's output more, but change it in the right direction more often (hurt rate 43\% with the uniform 1-gram, 7\% with the baseline), and that their errors on random word sequences are more fluent than what the participant attempted. For Q2, simulated phoneme errors can partly stand in for real decoder output: matching the RNN's error rate alone doubles WER, but also matching how close the correct phoneme stays and where errors fall brings the simulation within 1.7 points of the real WER and reproduces the ranking of four decoders. It does not predict absolute WER or small gains. \fillin{Smit}{main finding of Experiment 4 and the answer to Q3.}
+\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. \fillin{Ivan}{main finding of Experiment 2 and the answer to Q1.} Our override metrics show that stronger LMs do not change the RNN's output more, but change it in the right direction more often (hurt rate 43\% with the uniform 1-gram, 7\% with the baseline), and that their errors on random word sequences are more fluent than what the participant attempted. For Q2, simulated phoneme errors can partly stand in for real decoder output: matching the RNN's error rate alone doubles WER, but also matching how close the correct phoneme stays and where errors fall brings the simulation within 1.7 points of the real WER and reproduces the ranking of four decoders. It does not predict absolute WER or small gains. For Q3, the LM's contribution does not grow as electrodes fail: an n-gram LM removes a steady 30 WER points until phoneme error reaches about 20\%, then its gain collapses (12.7 points with three quarters of the electrodes dead), and the best LM weight barely moves because the network stays confident while it grows wrong. GPT-2 rescoring still helps on average, but as channels die it changes more sentences and improves fewer, and it makes random word sequences worse at every damage level.
 
-\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. \fillin{All}{one sentence each on limitations and possible improvements of your experiment.}
+\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. Experiment~4's damage is not calibrated against real late sessions, its LM sweep uses a weaker decoder than the shared pipeline, and its entropy measure includes blank frames; calibrating the damage, measuring confidence on phoneme frames, and testing the retrained CE decoder under damage are the natural next steps. \fillin{All}{one sentence each on limitations and possible improvements of your experiment.}
 
 \textbf{What we learned.} \fillin{All}{agree on two or three sentences once the results are in.}
 
@@ -440,7 +515,7 @@ Member & Role & Contributions \\
 \midrule
 Charlie & Repository, data pipelines, baselines (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean and as-is variants; LM-corpus overlap analysis; all Experiment 1 decodes, results and analysis; public Hugging Face artifacts; pipeline walkthrough notebook; structure and shared sections of the reports and presentation. \\
 Kenny & LM-override metrics; simulated posteriors (Exp.\ 3) & Override metrics and their evaluation option (\path{b2t/override.py}, \texttt{evaluate.py -{}-override}); validation of the sentence-to-phoneme conversion, and override results for the Experiment 1 decoders. Experiment 3: analysis of the real RNN output and its errors; posterior simulator (\texttt{b2t/simulate.py}) with three variants, calibration and the recoverable and clustered fixes; Colab decoding notebooks; scoring and analysis of all simulated decodes; Experiment 3 figures and sections of the reports and presentation. \\
-Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster. \fillin{Smit}{update}\\
+Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; LM-weight sweeps with 3-gram and 5-gram LMs on every random-damage run, with 2-fold tuning; GPT-2 rescoring under damage; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster; Experiment 4 sections of the reports and presentation. \\
 Ivan & Model Re-scoring and LoRA fine tuning (Exp.\ 2) & Initial testing and setup with running LLM's to re-score baseline non opt 3-gram model to measure performance and adding LoRA requirements to enviroment and gauging its performance \fillin{Ivan}{update}\\
 \bottomrule
 \end{tabular}
@@ -501,5 +576,45 @@ Real RNN output & 3.4 & 10.2 & 14.0 & 30.3 & 40.0 \\
 \bottomrule
 \end{tabular}
 \end{table}
-\fillin{Smit}{example outputs, screenshots or extra tables, or delete.}
+
+\subsection{Experiment 4: LM gain by sentence source and example outputs}
+\label{app:exp4}
+Table~\ref{tab:exp4corpus} gives the 3-gram's gain on random word sequences and on the two largest other sources under dead-electrode damage. On random sequences the gain is far smaller at every level, but stays positive, so the n-gram shows no net override there. Table~\ref{tab:exp4examples} shows sentences where GPT-2 rescoring made the 3-gram's output worse.
+
+\begin{table}[h]
+\centering
+\small
+\caption{3-gram WER (\%) without and with the LM, and the gain in points, by sentence source under random dead-electrode damage (validation, mean of three electrode sets; 39 random word sequences, 1,037 Switchboard and 225 frequent-word sentences per run).}
+\label{tab:exp4corpus}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \multicolumn{3}{c}{Clean} & \multicolumn{3}{c}{128 dead electrodes} \\
+\cmidrule(r){2-4} \cmidrule(l){5-7}
+Source & No LM & LM & Gain & No LM & LM & Gain \\
+\midrule
+Random words & 48.5 & 35.5 & 13.0 & 88.3 & 78.7 & 9.7 \\
+Switchboard & 44.4 & 13.7 & 30.7 & 65.0 & 36.6 & 28.3 \\
+Frequent words & 38.3 & 4.9 & 33.4 & 64.1 & 34.0 & 30.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[h]
+\centering
+\small
+\caption{Sentences where GPT-2 rescoring increased the 3-gram's word errors (validation, electrode set 0). Words in upper case as scored, without apostrophes.}
+\label{tab:exp4examples}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lp{3.6cm}p{3.6cm}p{3.6cm}@{}}
+\toprule
+Damage & Attempted & 3-gram & + GPT-2 \\
+\midrule
+Clean & CASUALTY COMMUNISM ARGUE FROST RECEPTACLE SCROLL & CASUALTY COMMUNISM ARGUE FIRST RECEPTACLE SCHOOL & CASUALTY COMMUNISM OR FIRST RECEPTACLE SCHOOL \\[2pt]
+Clean & GRANDPARENTS ENGAGEMENT THROW STAGE & RADIANCE ENJOYMENT THROW STAGE & RADIANCE ENJOYMENT THROUGH STAGE \\[2pt]
+128 dead & HE DIDNT JUST SAY & HE DIDNT JUST SAY & HE DID NOT SAY \\[2pt]
+128 dead & GRADE NUCLEUS ARRIVE EXCESS DESTROYING & READ UNITS OF ACCESS DESTROYING & READ UNITS OF ACCESS DENYING \\
+\bottomrule
+\end{tabular}
+\end{table}
 \end{document}
