@@ -16,6 +16,7 @@ nejm-brain-to-text/  upstream repo, pinned commit. Do not edit (see "Upstream co
 outputs/             large generated files (logits, n-best lists). Git-ignored.
 proposal/            LaTeX proposal
 midterm/             LaTeX midterm report (+ figures/make_figures.py)
+final/               LaTeX final report. Open slots: search final.tex for `\fillin{YourName}`
 ```
 
 ## Setup
@@ -65,8 +66,8 @@ install or Overleaf is needed. Already have the env? `conda install -n b2txt25 -
 
 ```bash
 conda activate b2txt25
-cd midterm && tectonic midterm.tex        # -> midterm.pdf (runs BibTeX itself; first build downloads packages)
-python midterm/figures/make_figures.py    # from the repo root: rebuild report figures from results/*.json
+cd final && tectonic final.tex            # -> final.pdf (runs BibTeX itself; first build downloads packages)
+python final/figures/make_figures.py      # from the repo root: rebuild report figures from results/*.json
 ```
 
 **Baseline artifacts.** The val logits, every N-best decode, and the prebuilt baseline LM are on Hugging Face
