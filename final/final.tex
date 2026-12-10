@@ -45,7 +45,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{LLM rescoring and error correction.} \fillin{Ivan}{related work for Experiment 2: LLM rescoring of $N$-best lists, generative error correction, and LoRA. \texttt{hu2022lora} and \texttt{chen2023hyporadise} are already in \texttt{ref.bib}.}
 
-\textbf{Measuring LM override and simulating decoder errors.} \fillin{Kenny}{related work for the override metrics and Experiment 3.}
+\textbf{Measuring LM override and simulating decoder errors.} WER counts errors but does not say which part of a system made them. In end-to-end ASR, \citet{frieske2024hallucinations} separate \emph{hallucinations}, fluent outputs unrelated to the input, from phonetic errors, and show that WER cannot tell the two apart. \citet{koenecke2024careless} found invented phrases in about 1\% of Whisper transcriptions, more often for speakers with long pauses, a symptom of aphasia. Both judge the output against the input from outside the model. A two-stage BCI also exposes the neural network's own phoneme output, so we can measure override directly, as the LM's departure from that evidence. Simulated recognition errors are widely used to train language-understanding and dialog systems from text when real recognizer output is scarce, for example by sampling word confusions learned from an ASR system \citep{simonnet2018simulating}; \citet{fazelzarandi2019investigation} compare simulation at the audio, phoneme and text level. These studies judge a simulator by how much it helps a downstream task. We instead ask whether simulated phoneme posteriors reproduce a decoder's WER and the ranking of decoders, a test we did not find for speech BCIs.
 
 \textbf{Electrode loss.} For electrode loss (Q3), most prior work improves robustness during training: perturbing inputs so a decoder tolerates lost channels \citep{sussillo2016making} and using channel dropout as a regularizer for intracortical speech decoding \citep{khanday2026endtoend}. Other work detects corrupted channels automatically \citep{vasko2022increasing} or imputes missing electrodes \citep{talukder2022deep}. Closest to our question, \citet{huang2026cocontrol} report on this same participant that CTC-trained decoders stay highly confident under progressive channel dropout, while decoders trained with cross-entropy on fixed alignments become less confident as accuracy falls. We did not find work that measures how the LM's contribution changes as channels are lost in an intracortical speech decoder, which is what Q3 asks. \fillin{Smit}{update if needed.}
 
@@ -58,13 +58,15 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Electrode degradation.} Scripted downloads of the dataset from Dryad are now blocked by a bot check, including the upstream download script, so we fetched the files through the signed storage links issued to a browser session and verified them against Dryad's SHA-256 digests. In the first clustered sweep, the failed array was chosen by random seed, and two of three seeds picked the same array, so two arrays were never tested; we reran the sweep with each array chosen explicitly and discarded the seeded runs. For the retrained decoder, upstream training and evaluation smooth the features with different padding and so produce different numbers of output frames, and training randomly trims the start of each trial; we built the frame labels with the training padding and disabled the trimming for both retrained models. \fillin{Smit}{update, and shorten to the challenges that matter for the final result.}
 
-\textbf{Comparing decoded text with phoneme evidence.} The override metrics need decoded sentences in the same phoneme form as the dataset's labels. Following the labels' recipe with the g2p\_en converter \citep{park2019g2pe} reproduces 93.5\% of the validation label sequences exactly (0.34\% PER overall). Because words with several pronunciations could make a word-perfect decode look like an error, word-perfect decodes use the labels directly. \fillin{Kenny}{update, and add the main challenge of Experiment 3.}
+\textbf{Comparing decoded text with phoneme evidence.} The override metrics need decoded sentences in the same phoneme form as the dataset's labels. Following the labels' recipe with the g2p\_en converter \citep{park2019g2pe} reproduces 93.5\% of the validation label sequences exactly (0.34\% PER overall). Because words with several pronunciations could make a word-perfect decode look like an error, word-perfect decodes use the labels directly.
+
+\textbf{Simulated errors that decode like real ones.} Our first simulators matched the RNN's phoneme error rate exactly, yet gave about twice its WER. Finding out why meant measuring properties of the real output that PER does not capture: how close the correct phoneme stays behind a wrong one, and how errors are spread across trials. We added each as a separate option, so that its effect could be measured on its own (Section~\ref{sec:exp3}). Decoding the simulated files also needs Linux and, for OPT, a GPU, so it ran on Colab and a teammate's machine; each run rebuilt the files from the seeded code and checked them against the committed settings before decoding.
 
 \textbf{LLM decoding.} \fillin{Ivan}{main challenges of Experiment 2 and how you addressed them. Your midterm paragraph is in \texttt{midterm/midterm.tex}, Section 1.2.}
 
 \subsection{Contributions}
 \label{sec:contrib}
-Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} \fillin{Ivan}{one or two sentences.} \textbf{(4) LM-override metrics.} \fillin{Kenny}{one or two sentences.} \textbf{(5) Simulated posteriors (Experiment 3).} \fillin{Kenny}{one or two sentences.} \textbf{(6) Electrode degradation (Experiment 4).} \fillin{Smit}{one or two sentences.}
+Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} \fillin{Ivan}{one or two sentences.} \textbf{(4) LM-override metrics.} We measure separately how much a decoder changes the neural network's phoneme output and whether each change helps or hurts. All four Experiment~1 decoders change about 8.5\% of the phonemes, but stronger LMs change them in the right direction far more often, and on random word sequences their errors read as more natural English than what the participant attempted. \textbf{(5) Simulated posteriors (Experiment 3).} We build a simulator that turns true phoneme sequences into posteriors shaped like the RNN's, at the RNN's error rate. Matching the error rate alone doubles WER; also matching how close the correct phoneme stays and where errors fall brings the simulated WER within 1.7 points of the real one and reproduces the ranking of four decoders. \textbf{(6) Electrode degradation (Experiment 4).} \fillin{Smit}{one or two sentences.}
 
 \section{Problem Formulation}
 \label{sec:problem}
@@ -97,7 +99,7 @@ with sentences treated as sequences of words. Character (CER) and phoneme (PER) 
 \end{equation}
 Drift is how much the decoder changes the RNN's evidence, and the helped and hurt rates say whether those changes moved the output toward or away from the truth. Drift is not bad in itself, since the LM is meant to fix RNN errors; override is drift that makes the output worse. On trials with word errors, the \emph{fluency gain} $\ell(\hat{w}) - \ell(w)$ compares the decoded and true sentences under a separate LM, where $\ell$ is mean log-probability per token. A positive gain means the wrong output reads as more natural English than what the participant attempted.
 
-\textbf{Simulated posteriors.} \fillin{Kenny}{define $\tilde{P}$ and the variants as built. Your midterm text is in \texttt{midterm/midterm.tex}, Section 2.}
+\textbf{Simulated posteriors.} Let $r$ be a trial's true phoneme sequence, with a word boundary after each word, and $T'$ the length of its real RNN output. The simulator corrupts $r$ into $\tilde{r} = c_\theta(r)$ and renders it as frame-level log-probabilities $\tilde{P} = \mathrm{render}(\tilde{r}, T') \in \mathbb{R}^{T' \times 41}$, built so that greedy decoding of $\tilde{P}$ returns exactly $\tilde{r}$. The variants differ only in the corruption $c_\theta$: (a) swaps each phoneme with probability $\theta$ for any other phoneme, chosen uniformly; (b) swaps each phoneme $a$ with probability $\theta p_a$, where $p_a$ is the RNN's own swap rate for $a$, for a phoneme drawn from row $a$ of the RNN's confusion matrix; (c) is (b) plus deletions and insertions at the RNN's rates, all scaled by $\theta$. In each variant $\theta$ is set so that $\mathrm{PER}(r, \tilde{r})$ over the split equals the RNN's 10.18\%, so the variants differ in the kind of error and not the amount. Q2 asks whether, for each decoder $D$, $\mathrm{WER}(D(\tilde{P}))$ is close to $\mathrm{WER}(D(f(x)))$, and whether the decoders keep their order.
 
 \textbf{Degraded recordings.} Each electrode $k \in \{0,\dots,255\}$ owns two feature columns, $k$ (threshold crossings) and $k+256$ (spike-band power). Given a set $E$ of failed electrodes, let $C(E) = \{k, k+256 : k \in E\}$. The degraded recording $\tilde{x}$ equals $x$ outside $C(E)$, and for $c \in C(E)$,
 \begin{equation}
@@ -124,7 +126,7 @@ We build the LM the same way as the paper (same text source, text normalization,
 
 \subsection{LM-override metrics}
 \label{sec:override-method}
-The metrics are implemented in \texttt{b2t/override.py} and enabled with \texttt{evaluate.py --override}, so any experiment can report them from its logits and decode file. $g$ is the greedy CTC decoding of the cached logits, and decoded sentences are converted to phonemes with g2p\_en \citep{park2019g2pe} using the labels' text cleaning, stress removal and word-boundary rules. Fluency is scored with GPT-2 small \citep{radford2019language}, a model separate from the decoders' LMs, and reported as a mean with a seeded bootstrap 95\% CI \citep{efron1993bootstrap}. We report it separately on random word sequences, where context cannot help, so fluent errors there point to override, and on all trials with errors. Trials are also split into quartiles by the RNN's mean per-frame entropy, a measure of how confident it was on each trial. \fillin{Kenny}{update if needed.}
+The metrics are implemented in \texttt{b2t/override.py} and enabled with \texttt{evaluate.py --override}, so any experiment can report them from its logits and decode file. $g$ is the greedy CTC decoding of the cached logits, and decoded sentences are converted to phonemes with g2p\_en \citep{park2019g2pe} using the labels' text cleaning, stress removal and word-boundary rules. Fluency is scored with GPT-2 small \citep{radford2019language}, a model separate from the decoders' LMs, and reported as a mean with a seeded bootstrap 95\% CI \citep{efron1993bootstrap}. We report it separately on random word sequences, where context cannot help, so fluent errors there point to override, and on all trials with errors. Trials are also split into quartiles by the RNN's mean per-frame entropy, a measure of how confident it was on each trial. For simulated posteriors (Experiment~3), $g$ and the entropy come from the simulated file, so override is measured against the evidence the decoder actually received.
 
 \subsection{Experiment 2: LLM decoding}
 \label{sec:exp2-method}
@@ -132,7 +134,24 @@ The metrics are implemented in \texttt{b2t/override.py} and enabled with \texttt
 
 \subsection{Experiment 3: simulated posteriors}
 \label{sec:exp3-method}
-\fillin{Kenny}{how the simulated posteriors are built, the variants, the calibration to the real PER, and why this design answers Q2.}
+Figure~\ref{fig:exp3diagram} shows the design. The simulator replaces the recordings and the RNN with a generator that starts from the true sentence, and its output goes through the unchanged Experiment~1 decoders, evaluation script and override metrics. Every property it copies is measured on the real RNN output for the validation split, from aggregate counts only, so no trial's own errors are reused.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/exp3_simulator_diagram.pdf}
+\caption{Experiment 3. The simulator (bottom) adds errors to the true phonemes and renders them in the shape of the real RNN output (top), using statistics measured on that output. Both go through the same decoder. The WERs are for variant (c) with both fixes and the 3-gram decoder.}
+\label{fig:exp3diagram}
+\end{figure}
+
+\textbf{What the real output looks like.} Aligning the RNN's greedy output with the labels splits its 10.18\% PER into 7.11\% substitutions, 1.97\% deletions and 1.10\% insertions. The substitutions are structured: most are voicing pairs (D$\to$T, Z$\to$S, G$\to$K) or neighboring vowels (IH$\to$EH, IY$\to$IH), and swap rates range from 1.0\% (DH) to 22.2\% (CH) of each phoneme's occurrences. In time, 74\% of frames are blank; each word is a blank gap followed by its phonemes back to back (1--2 frames each) and the word boundary (3--5 frames). The top class is almost always near-certain, including on errors, and the runner-up is usually the nearest different symbol in time. Runner-ups matter because the decoder scales neural scores by 0.325: a typical runner-up 10 nats below the winner costs only about 3.4 nats, which an LM can outweigh.
+
+\textbf{Renderer.} The renderer draws each run length from the real distributions and stretches the blank gaps so that the output has exactly $T'$ frames. The intended symbol is the confident winner on its frames, the runner-up is its nearest neighbor in time at the real strength for that distance, and the third class on peak frames comes from the variant's confusion row (uniform for (a)); all other classes get the real background level plus noise. Rendering the true phonemes without corruption decodes back to the truth on all 1,426 trials, with 74.0\% blank frames (real 74.2\%), so the renderer adds no errors of its own. The proposal added realistic timing only in variant (c); we render every variant with it, so that the variants differ only in their errors. We also checked that the decoder normalizes its input: on 20 trials, the raw RNN logits and their log-softmax give identical $N$-best lists and scores, so simulated log-probabilities are a valid substitute.
+
+\textbf{Variants and calibration.} Variants (a)--(c) follow Section~\ref{sec:problem}. Word boundaries are never swapped, since the RNN almost never confuses them, and the confusion matrix gets 0.1 added to every pair because it is sparse (about 2,900 swaps over 1,600 pairs). In (c), each phoneme is deleted at the RNN's deletion rate for that phoneme, and after each phoneme a phoneme is inserted at the RNN's overall rate, drawn from what the RNN inserts. One scale $\theta$ multiplies all rates, found by bisection with a fixed seed so that the PER matches 10.18\%. Variant (b) needs $\theta = 1.45$ because it spends the whole error budget on swaps, while (c), which splits it like the RNN, needs only 1.08.
+
+\textbf{Two fixes.} The first results (Section~\ref{sec:exp3}) pointed to two properties that PER does not capture, which we added as options. \emph{Recoverable errors} ($r$): after a real substitution, the true phoneme is usually still close behind the wrong winner. We record its score relative to the winner on 2,944 real substitutions and give a swapped token's true class a score drawn from these. In (c), a deleted phoneme similarly keeps a real score in the gap it leaves (814 samples), and an inserted phoneme gets the real length (usually one frame) and a close runner-up (455 samples). \emph{Clustered errors} ($c$): real errors concentrate in hard trials. Each trial's rates are multiplied by its corpus's real PER relative to the overall PER, times Gamma noise with mean 1. Its shape is chosen so that, after recalibration, the share of error-free trials is closest to the real 30.9\%. We name versions by variant and fixes, so \texttt{c\_rc} is variant (c) with both. The fixes were designed after seeing the first results, but their values come from the real output and were not tuned to WER.
+
+\textbf{Why this design answers Q2.} The decoders, LMs and evaluation are identical for real and simulated posteriors, and every version has exactly the real PER. A difference in WER therefore comes from the kind of errors, and adding one property at a time shows which ones the decoder is sensitive to. We decode the base variants and all fixed versions with the 3-gram (clean), (a), (b), \texttt{b\_rc} and \texttt{c\_rc} also with OPT, and \texttt{b\_rc} and \texttt{c\_rc} with the uniform 1-gram with and without OPT, which gives the full four-decoder ranking.
 
 \subsection{Experiment 4: simulated electrode degradation}
 \label{sec:exp4-method}
@@ -158,7 +177,7 @@ WFST search & 125k-word vocabulary, neural score scale 0.325, blank penalty 90, 
 3-gram LM & 95M training words, entropy pruning at $10^{-8}$; 125k unigrams, 5.56M bigrams, 6.64M trigrams. \\
 OPT rescoring & OPT-6.7B, 8-bit weights, LLM score weight 0.55. \\
 Experiment 2 models & \fillin{Ivan}{models, LoRA rank, learning rate, batch size, epochs, model selection} \\
-Experiment 3 simulator & \fillin{Kenny}{calibration values, seeds} \\
+Experiment 3 simulator & Target PER 10.178\% (bisection, 30 steps). Scale $\theta$: (a) 0.1325, (b) 1.4506, \texttt{a\_rc} 0.1439, \texttt{b\_rc} 1.5521, \texttt{c\_rc} 1.0822. Gamma shape 1.0 for (a) and (b), 0.7 for (c). Confusion smoothing 0.1 per pair. Seed 0 for every file; one file per version. \\
 Experiment 4 models & \fillin{Smit}{damage settings, seeds, CE/CTC retraining settings if reported} \\
 \bottomrule
 \end{tabular}
@@ -271,9 +290,9 @@ Uniform 1-gram & 40.06 & 8.58 & 21.0 & 43.1 & 44.3 & 44.0 & $+0.52$ {\scriptsize
 
 \textbf{Same amount of change, better direction.} Every decoder changes about 8.5\% of the RNN's phonemes, but stronger LMs make better changes: from the unigram to the baseline, the share of trials the LM helped rises from 21\% to 55\% and the share it hurt falls from 43\% to 7\%. A spot-check of hurt trials suggests the unigram's high hurt rate comes mostly from dropped words (without OPT, its outputs are 5.6\% shorter than the references).
 
-\textbf{Lower RNN confidence, more change.} For all four decoders, drift grows from 3.5--5.6\% in the most confident quartile to 13.6--15.7\% in the least confident. With the 3-gram decoders, hurt also rises (baseline: 5.0\% in Q1, 9.8\% in Q4). This is consistent with the concern behind Q3, which Experiment~4 will test under controlled degradation.
+\textbf{Lower RNN confidence, more change.} For all four decoders, drift grows from 3.5--5.6\% in the most confident quartile to 13.6--15.7\% in the least confident. With the 3-gram decoders, hurt also rises (baseline: 5.0\% in Q1, 9.8\% in Q4). This is consistent with the concern behind Q3, which Experiment~4 tests under controlled degradation.
 
-\textbf{Fluent errors.} On random word sequences, the errors of three of the four decoders are more fluent than what the participant attempted, with CIs above zero; the 1-gram with OPT is the exception. This agrees with the per-corpus result that stronger LMs do not help on random sequences (Figure~\ref{fig:corpus}). With 35--39 trials the CIs overlap, so this shows a bias, not a ranking of decoders. Across all trials with errors, the true sentence is usually more fluent than the error, but the gap shrinks as decoders improve ($-2.44$ to $-0.38$ nats/token). \fillin{Kenny}{update the section above if needed.}
+\textbf{Fluent errors.} On random word sequences, the errors of three of the four decoders are more fluent than what the participant attempted, with CIs above zero; the 1-gram with OPT is the exception. This agrees with the per-corpus result that stronger LMs do not help on random sequences (Figure~\ref{fig:corpus}). With 35--39 trials the CIs overlap, so this shows a bias, not a ranking of decoders. Across all trials with errors, the true sentence is usually more fluent than the error, but the gap shrinks as decoders improve ($-2.44$ to $-0.38$ nats/token). The same bias appears on simulated posteriors, where no neural recording is involved (Section~\ref{sec:exp3}), which supports reading it as a property of the LM rather than of this participant's data.
 
 \subsection{Experiment 2: LLM decoding}
 \label{sec:exp2}
@@ -281,7 +300,81 @@ Uniform 1-gram & 40.06 & 8.58 & 21.0 & 43.1 & 44.3 & 44.0 & $+0.52$ {\scriptsize
 
 \subsection{Experiment 3: simulated posteriors}
 \label{sec:exp3}
-\fillin{Kenny}{results table or figure, analysis, and the answer to Q2.}
+Table~\ref{tab:exp3} and Figure~\ref{fig:exp3variant} compare every simulated version with the real RNN output, and Table~\ref{tab:exp3rank} gives the four-decoder ranking. All simulated versions have exactly the real PER of 10.18\%, so every difference comes from the kind of error.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 3: real and simulated posteriors decoded with the 3-gram (clean), validation split (1,426 trials). Every simulated version has the real greedy PER (10.18\%). Suffix $r$ = recoverable errors, $c$ = clustered errors. Drift, helped and hurt are for the 3-gram decode, measured against each file's own greedy output; coverage and oracle WER refer to the 100-best list, which OPT does not change. -- = not run.}
+\label{tab:exp3}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Posteriors & WER & + OPT & Drift & Helped & Hurt & Coverage & Oracle WER \\
+\midrule
+Real RNN output & \textbf{10.77} & \textbf{8.09} & 8.5 & 50.1 & 11.9 & 84\% & 3.62 \\
+\midrule
+(a) uniform swaps & 20.04 & 16.47 & 12.2 & 46.4 & 33.0 & 66\% & 7.53 \\
+(b) RNN's confusions & 22.12 & 18.41 & 12.0 & 40.3 & 39.0 & 63\% & 8.51 \\
+\midrule
+\texttt{a\_r} & 5.56 & -- & 11.0 & 84.0 & 5.5 & 98\% & 0.39 \\
+\texttt{b\_r} & 6.67 & -- & 10.8 & 81.2 & 7.3 & 95\% & 0.85 \\
+\texttt{a\_c} & 20.58 & -- & 11.5 & 34.6 & 30.2 & 70\% & 10.75 \\
+\texttt{b\_c} & 22.73 & -- & 10.8 & 28.4 & 34.9 & 67\% & 12.33 \\
+\midrule
+\texttt{a\_rc} & 6.19 & -- & 10.8 & 63.3 & 7.6 & 95\% & 0.92 \\
+\texttt{b\_rc} & 7.94 & 5.29 & 10.5 & 62.1 & 8.2 & 92\% & 1.79 \\
+\texttt{c\_rc}: (c) swaps, deletions, insertions & \textbf{9.04} & \textbf{7.40} & 10.1 & 57.2 & 8.7 & 89\% & 3.12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/exp3_wer_by_variant.pdf}
+\caption{3-gram WER of the simulated posteriors against the real RNN output (dashed line). Every version has the real PER. The single-fix versions are in Table~\ref{tab:exp3}.}
+\label{fig:exp3variant}
+\end{figure}
+
+\textbf{Matching the error rate is not enough.} At the real PER, (a) and (b) give about twice the real WER (20.04\% and 22.12\% vs.\ 10.77\%), the LM hurts on three times as many trials (33--39\% vs.\ 12\%), and the true sentence reaches the 100-best list far less often (63--66\% vs.\ 84\%). Using the RNN's own confusions makes it worse, not better. As we predicted, realistic swaps more often turn one real word into another (bed and bet), which an LM cannot easily undo, but this moves (b) away from the real output rather than toward it.
+
+\textbf{Recoverability sets the WER level.} The main reason is in the runner-ups. After a real substitution, the true phoneme is the runner-up 39\% of the time and in the top five 71\% of the time; in (a) and (b), it is the runner-up only 0.6\% and 2.4\% of the time, because the renderer gives second place to the time neighbor. The decoder therefore cannot bring the truth back. Keeping it close behind (\texttt{a\_r}, \texttt{b\_r}) cuts WER to 5.56\% and 6.67\% and overshoots below the real value: the true score comes from real samples, but fewer other classes compete near the top than in real output, so the truth is in the top five 97\% of the time.
+
+\textbf{Clustering sets the per-corpus pattern.} Real errors concentrate in hard trials: 31\% of real trials have no phoneme errors, against 6\% in (a) and (b), and real PER ranges from 3.9\% on frequent-word sentences to 16.5\% on Harvard sentences, while (a) and (b) give every corpus about 10\%. Clustering matches these (29.6\% error-free trials for \texttt{b\_c}), but on its own moves the overall WER by only half a point. What it changes is where the errors fall: frequent-word WER drops from 20--23\% to 7--9\% (real 3.4\%), and with both fixes \texttt{b\_rc} matches the real 3.4\% exactly (Appendix~\ref{app:exp3}).
+
+\textbf{The RNN's confusions and its deletions and insertions.} Once errors are recoverable, the RNN's own confusions do bring the simulation closer: \texttt{b\_rc} gives 7.94\% against 6.19\% for \texttt{a\_rc}. Spending part of the budget on deletions and insertions, as the RNN does, closes another 1.1 points: \texttt{c\_rc} gives 9.04\%, the closest to the real 10.77\%. With the 3-gram, all of \texttt{c\_rc}'s summary metrics in Table~\ref{tab:exp3} are closer to real than \texttt{b\_rc}'s, though not on every corpus: Harvard and OpenWebText2 sentences, with 45 and 80 trials, move slightly away from real.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 3: WER (\%) of the four Experiment 1 decoders on real and simulated posteriors. The last two columns give the simulated minus the real WER, in points.}
+\label{tab:exp3rank}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Decoder & Real & \texttt{b\_rc} & \texttt{c\_rc} & \texttt{b\_rc} $-$ real & \texttt{c\_rc} $-$ real \\
+\midrule
+Uniform 1-gram & 40.06 & 42.49 & 42.90 & $+2.4$ & $+2.8$ \\
+\quad + OPT & 21.14 & 24.79 & 25.02 & $+3.7$ & $+3.9$ \\
+3-gram, clean & 10.77 & 7.94 & 9.04 & $-2.8$ & $-1.7$ \\
+\quad + OPT & 8.09 & 5.29 & 7.40 & $-2.8$ & $-0.7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Decoder ranking.} On both \texttt{b\_rc} and \texttt{c\_rc}, the four decoders keep their real order (Table~\ref{tab:exp3rank}), and OPT helps with both n-gram LMs, as on real output. OPT also helps on (a) and (b) (by 3.6 and 3.7 points). The absolute error, however, depends on the decoder: the simulation is too hard for the 1-gram ($+2.4$ to $+3.9$ points) and too easy for the 3-gram ($-0.7$ to $-2.8$). The steps between decoders are distorted as a result: going from the 1-gram with OPT to the 3-gram gains 10.4 points on real output but 16.0--16.9 on the simulations. Small gains are not reliable either. OPT's real gain on the 3-gram is 2.7 points; \texttt{b\_rc} reproduces it (2.65 points), while \texttt{c\_rc}, the closer simulation overall, shows only 1.6, so a gain of a point or two depends on which simulator is used.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\linewidth]{figures/exp3_wer_by_confidence.pdf}
+\caption{3-gram WER by quarter of trials sorted by mean posterior entropy, from most (Q1) to least (Q4) confident, for the real output and \texttt{c\_rc}. Each file's own quartiles are used.}
+\label{fig:exp3conf}
+\end{figure}
+
+\textbf{Why the simulation is still too easy for the 3-gram.} Two differences remain visible. The truth reaches the 100-best list more often than on real output (89\% vs.\ 84\% for \texttt{c\_rc}), and simulated confidence does not track difficulty the way the RNN's does (Figure~\ref{fig:exp3conf}). From the most to the least confident quarter of trials, real WER rises from 6.3\% to 18.8\%, but \texttt{c\_rc}'s only from 7.5\% to 12.6\%, because the renderer makes every winner equally confident whatever the trial's difficulty. With OPT the pattern is the same (real 4.4\% to 14.6\%, \texttt{c\_rc} 5.7\% to 10.5\%).
+
+\textbf{Override on simulated posteriors.} The LM hurts fewer trials on \texttt{c\_rc} than on real output (8.7\% vs.\ 11.9\% with the 3-gram, 5.3\% vs.\ 7.3\% with OPT), in line with its lower WER. The fluent-error bias on random word sequences is reproduced: with the 3-gram and OPT, the errors are more fluent than the truth by $+1.16$ nats/token (95\% CI $+0.58$ to $+1.72$, $n = 31$), against $+0.99$ ($+0.52$ to $+1.48$, $n = 37$) on real output. Since the simulation contains no neural recording, this bias comes from the decoder's LMs.
+
+\textbf{Answer to Q2.} Partly. Errors that match only the RNN's error rate, even with its own confusions, give twice the real WER and cannot stand in for real output. Adding properties measured on the real output brings the 3-gram WER to 9.04\% against 10.77\% (7.40\% against 8.09\% with OPT) and reproduces the ranking of all four decoders. In order of effect, these are: the correct phoneme staying close behind a wrong winner, which sets the WER level; errors concentrating in hard trials, which sets the per-corpus pattern; and the RNN's own confusions and mix of swaps, deletions and insertions, each a smaller step toward real. Simulated posteriors are therefore good enough to rank decoders that differ a lot, but not to predict absolute WER, which is off by 0.7 to 3.9 points in a direction that depends on the decoder, or the size of a small gain. Decoders that differ by a few points should be compared on real output.
 
 \subsection{Experiment 4: simulated electrode degradation}
 \label{sec:exp4}
@@ -332,9 +425,9 @@ Noisy & 10.51 & 10.76 & 11.16 & 12.73 & 13.57 & 15.06 & 19.43 \\
 \label{sec:conclusion}
 \textbf{Task and approach.} We studied the second stage of a speech brain-computer interface, which turns phoneme probabilities decoded from neural activity into text. The main difficulty is balance: the neural evidence is noisy, so a strong LM is needed, but a strong LM can also replace what the user attempted with something more common. We built a shared, reproducible pipeline around a public dataset and a fixed pretrained RNN, and used it to compare LM decoders (Q1), simulated decoder errors (Q2) and degraded recordings (Q3).
 
-\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. \fillin{Ivan}{main finding of Experiment 2 and the answer to Q1.} \fillin{Kenny}{main findings on LM override and Experiment 3, and the answer to Q2.} \fillin{Smit}{main finding of Experiment 4 and the answer to Q3.}
+\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. \fillin{Ivan}{main finding of Experiment 2 and the answer to Q1.} Our override metrics show that stronger LMs do not change the RNN's output more, but change it in the right direction more often (hurt rate 43\% with the uniform 1-gram, 7\% with the baseline), and that their errors on random word sequences are more fluent than what the participant attempted. For Q2, simulated phoneme errors can partly stand in for real decoder output: matching the RNN's error rate alone doubles WER, but also matching how close the correct phoneme stays and where errors fall brings the simulation within 1.7 points of the real WER and reproduces the ranking of four decoders. It does not predict absolute WER or small gains. \fillin{Smit}{main finding of Experiment 4 and the answer to Q3.}
 
-\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. \fillin{All}{one sentence each on limitations and possible improvements of your experiment.}
+\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. \fillin{All}{one sentence each on limitations and possible improvements of your experiment.}
 
 \textbf{What we learned.} \fillin{All}{agree on two or three sentences once the results are in.}
 
@@ -346,7 +439,7 @@ Noisy & 10.51 & 10.76 & 11.16 & 12.73 & 13.57 & 15.06 & 19.43 \\
 Member & Role & Contributions \\
 \midrule
 Charlie & Repository, data pipelines, baselines (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean and as-is variants; LM-corpus overlap analysis; all Experiment 1 decodes, results and analysis; public Hugging Face artifacts; pipeline walkthrough notebook; structure and shared sections of the reports and presentation. \\
-Kenny & LM-override metrics; simulated posteriors (Exp.\ 3) & LM-override metrics (\texttt{b2t/override.py}, \texttt{evaluate.py --override}), validation of the sentence-to-phoneme conversion, and override results for the Experiment 1 decoders. \fillin{Kenny}{update}\\
+Kenny & LM-override metrics; simulated posteriors (Exp.\ 3) & LM-override metrics (\texttt{b2t/override.py}, \texttt{evaluate.py --override}), validation of the sentence-to-phoneme conversion, and override results for the Experiment 1 decoders. Experiment 3: analysis of the real RNN output and its errors; posterior simulator (\texttt{b2t/simulate.py}) with three variants, calibration and the recoverable and clustered fixes; Colab decoding notebooks; scoring and analysis of all simulated decodes; Experiment 3 figures and sections of the reports and presentation. \\
 Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster. \fillin{Smit}{update}\\
 Ivan & Model Re-scoring and LoRA fine tuning (Exp.\ 2) & Initial testing and setup with running LLM's to re-score baseline non opt 3-gram model to measure performance and adding LoRA requirements to enviroment and gauging its performance \fillin{Ivan}{update}\\
 \bottomrule
@@ -388,6 +481,25 @@ coming sun york favorite food. & coming son york favorite food & coming soon you
 
 \section{Additional material for Experiments 2--4}
 \fillin{Ivan}{example outputs, screenshots or extra tables, or delete.}
-\fillin{Kenny}{example outputs, screenshots or extra tables, or delete.}
+\subsection{Experiment 3: WER by sentence source}
+\label{app:exp3}
+Table~\ref{tab:exp3corpus} breaks the 3-gram WER of the two closest simulations down by sentence source. Both match the real WER on frequent-word sentences, the effect of clustering, and both are too easy on Switchboard and Harvard sentences.
+
+\begin{table}[h]
+\centering
+\small
+\caption{3-gram (clean) WER (\%) by sentence source for real and simulated posteriors (number of trials in parentheses).}
+\label{tab:exp3corpus}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Posteriors & Freq.\ words & Switchboard & OpenWebText2 & Harvard & Random \\
+ & (225) & (1,037) & (80) & (45) & (39) \\
+\midrule
+Real RNN output & 3.4 & 10.2 & 14.0 & 30.3 & 40.0 \\
+\texttt{b\_rc} & 3.4 & 6.9 & 12.9 & 24.2 & 31.0 \\
+\texttt{c\_rc} & 3.5 & 8.0 & 16.0 & 22.8 & 38.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
 \fillin{Smit}{example outputs, screenshots or extra tables, or delete.}
 \end{document}
