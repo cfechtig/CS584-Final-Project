@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from b2t import paths  # noqa: E402
 from b2t.logits_io import LogitsFile  # noqa: E402
-from b2t.ngram import NgramDecoder, load_opt  # noqa: E402
+from b2t.ngram import NgramDecoder, load_llm  # noqa: E402
 
 
 def main():
@@ -57,7 +57,7 @@ def main():
     llm = None
     if args.opt != "none":
         t0 = time.time()
-        llm = load_opt(precision=args.opt, gpu_mem=args.gpu_mem)
+        llm = load_llm(precision=args.opt, gpu_mem=args.gpu_mem)
         print(f"Loaded OPT-6.7B ({args.opt}) in {time.time() - t0:.0f}s")
     dec = NgramDecoder(lm_path, acoustic_scale=args.acoustic_scale, blank_penalty=args.blank_penalty,
                        alpha=args.alpha, nbest=args.nbest, rescore=args.rescore, llm=llm)

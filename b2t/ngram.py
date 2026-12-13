@@ -29,9 +29,9 @@ def _load_upstream_lm_module():
     return mod
 
 
-def load_opt(model_name: str = "facebook/opt-6.7b", precision: str = "fp16",
+def load_llm(model_name: str = "facebook/opt-6.7b", precision: str = "fp16",
              gpu_mem: Optional[str] = None, cache_dir: Optional[str] = None):
-    """Load OPT for rescoring.
+    """Load a causal language model for rescoring.
 
     precision="fp16" matches upstream. It needs ~13.4 GB, so on GPUs with less VRAM pass `gpu_mem`
     (e.g. "10GiB") to offload the remaining layers to CPU: identical scores, slower.
@@ -66,6 +66,25 @@ def _clean_hypothesis(hyp: str) -> str:
     return hyp
 
 
+def rescore_hypotheses(llm, hyps: list[str], length_penalty: float = 0.0) -> list[float]:
+    """Score candidate sentences with a loaded causal language model."""
+    model, tok = llm
+    device = next(model.parameters()).device
+    try:
+        return list(_load_upstream_lm_module().rescore_with_llm(
+            model, tok, device, hyps, length_penalty))
+    except RuntimeError as e:  # OOM: score in chunks, as upstream does
+        logger.warning("LLM rescoring in chunks after error: %s", e)
+        import torch
+        torch.cuda.empty_cache()
+        out, step = [], max(1, int(np.ceil(len(hyps) / 5)))
+        up = _load_upstream_lm_module()
+        for i in range(0, len(hyps), step):
+            out.extend(up.rescore_with_llm(
+                model, tok, device, hyps[i:i + step], length_penalty))
+        return out
+
+
 class NgramDecoder:
     # defaults = the published baseline command in upstream model_training/README.md
     def __init__(
@@ -76,7 +95,7 @@ class NgramDecoder:
         alpha: float = 0.55,
         nbest: int = 100,
         rescore: bool = False,
-        llm=None,  # (model, tokenizer) from load_opt, or None for n-gram only
+        llm=None,  # (model, tokenizer) from load_llm, or None for n-gram only
         length_penalty: float = 0.0,
         top_candidates_to_augment: int = 20,
         score_penalty_percent: float = 0.01,
@@ -139,15 +158,4 @@ class NgramDecoder:
         return {"best": best, "nbest": nbest}
 
     def _llm_scores(self, hyps: list[str]) -> list[float]:
-        model, tok = self.llm
-        device = next(model.parameters()).device
-        try:
-            return list(self.up.rescore_with_gpt2(model, tok, device, hyps, self.length_penalty))
-        except RuntimeError as e:  # OOM: score in chunks, as upstream does
-            logger.warning("LLM rescoring in chunks after error: %s", e)
-            import torch
-            torch.cuda.empty_cache()
-            out, step = [], max(1, int(np.ceil(len(hyps) / 5)))
-            for i in range(0, len(hyps), step):
-                out.extend(self.up.rescore_with_gpt2(model, tok, device, hyps[i:i + step], self.length_penalty))
-            return out
+        return rescore_hypotheses(self.llm, hyps, self.length_penalty)
