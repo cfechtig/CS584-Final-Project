@@ -43,7 +43,7 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 \label{sec:related}
 \textbf{Decoding intracortical speech.} \citet{moses2021neuroprosthesis} decoded words and sentences from the cortical activity of a person with anarthria using a small vocabulary. \citet{willett2023high} and \citet{card2024accurate} moved to large vocabularies by predicting phonemes with a recurrent network and leaving word choice to a language model. The published decoder for our dataset \citep{card2024accurate} follows standard ASR practice: posteriors from a network trained with connectionist temporal classification (CTC) \citep{graves2006ctc} are searched with a weighted finite-state transducer (WFST) \citep{mohri2002wfst} built with Kaldi \citep{povey2011kaldi} from an SRILM \citep{stolcke2002srilm} n-gram model trained on OpenWebText2 \citep{gao2020pile}, and the resulting list of candidate sentences is rescored with OPT-6.7B \citep{zhang2022opt}. Our baselines follow this pipeline.
 
-\textbf{LLM rescoring and error correction.} \fillin{Ivan}{related work for Experiment 2: LLM rescoring of $N$-best lists, generative error correction, and LoRA. \texttt{hu2022lora} and \texttt{chen2023hyporadise} are already in \texttt{ref.bib}.}
+\textbf{LLM rescoring and error correction.} LLM rescoring can use broad context to choose among hypotheses already proposed by a speech recognizer; \citet{ogawa2024applyingllmsrescoringnbest} study this setting for casual conversations, including domain adaptation and context carry-over. Generative error correction instead conditions on a set of hypotheses and generates a corrected transcript; HypoRAdISE uses the information across an $N$-best list to improve robustness to recognition noise and domain shift \citep{chen2023hyporadise}. LoRA makes adaptation of large models more practical by training low-rank updates rather than all model weights \citep{hu2022lora}. We compare candidate rescoring with LoRA-based generation on intracortical speech-decoding hypotheses.
 
 \textbf{Measuring LM override and simulating decoder errors.} WER counts errors but does not say which part of a system made them. In end-to-end ASR, \citet{frieske2024hallucinations} separate \emph{hallucinations}, fluent outputs unrelated to the input, from phonetic errors, and show that WER cannot tell the two apart. \citet{koenecke2024careless} found invented phrases in about 1\% of Whisper transcriptions, more often for speakers with long pauses, a symptom of aphasia. Both judge the output against the input from outside the model. A two-stage BCI also exposes the neural network's own phoneme output, so we can measure override directly, as the LM's departure from that evidence. Simulated recognition errors are widely used to train language-understanding and dialog systems from text when real recognizer output is scarce, for example by sampling word confusions learned from an ASR system \citep{simonnet2018simulating}; \citet{fazelzarandi2019investigation} compare simulation at the audio, phoneme and text level. These studies judge a simulator by how much it helps a downstream task. We instead ask whether simulated phoneme posteriors reproduce a decoder's WER and the ranking of decoders, a test we did not find for speech BCIs.
 
@@ -62,11 +62,11 @@ A strong LM prior also carries a risk: it can produce fluent sentences the user 
 
 \textbf{Simulated errors that decode like real ones.} Our first simulators matched the RNN's phoneme error rate exactly, yet gave about twice its WER. Finding out why meant measuring properties of the real output that PER does not capture: how close the correct phoneme stays behind a wrong one, and how errors are spread across trials. We added each as a separate option, so that its effect could be measured on its own (Section~\ref{sec:exp3}). Decoding the simulated files also needs Linux and, for OPT, a GPU, so it ran on Colab and a teammate's machine; each run rebuilt the files from the seeded code and checked them against the committed settings before decoding.
 
-\textbf{LLM decoding.} \fillin{Ivan}{main challenges of Experiment 2 and how you addressed them. Your midterm paragraph is in \texttt{midterm/midterm.tex}, Section 1.2.}
+\textbf{LLM decoding.} The main constraint was memory: the largest models were near the capacity of our available GPU, and free generation over long hypothesis lists would add further cost. We therefore kept the WFST search fixed and compared models in a second pass, using their scores to rescore existing candidates; for generative correction, we limited the prompt to the top 20 hypotheses and used LoRA rather than full-model fine-tuning. This let us compare GPT-2 and OPT models up to 6.7B parameters under the same validation evaluation.
 
 \subsection{Contributions}
 \label{sec:contrib}
-Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} \fillin{Ivan}{one or two sentences.} \textbf{(4) LM-override metrics.} We measure separately how much a decoder changes the neural network's phoneme output and whether each change helps or hurts. All four Experiment~1 decoders change about 8.5\% of the phonemes, but stronger LMs change them in the right direction far more often, and on random word sequences their errors read as more natural English than what the participant attempted. \textbf{(5) Simulated posteriors (Experiment 3).} We build a simulator that turns true phoneme sequences into posteriors shaped like the RNN's, at the RNN's error rate. Matching the error rate alone doubles WER; also matching how close the correct phoneme stays and where errors fall brings the simulated WER within 1.7 points of the real one and reproduces the ranking of four decoders. \textbf{(6) Electrode degradation (Experiment 4).} We remove electrodes from the real recordings at test time and tune the LM weight separately at every damage level. The LM removes a steady 30 WER points until phoneme error passes about 20\%, then its contribution collapses; the best weight barely moves, and the network stays confident as it fails. GPT-2 rescoring helps on average but makes random word sequences worse at every damage level, the clearest sign of LM override we found.
+Our main contributions are as follows. \textbf{(1) A reproducible baseline (Experiment 1).} We reproduce the published phoneme-to-text pipeline at a size that runs on consumer hardware, compare three n-gram LMs with and without LLM rescoring, and release the model outputs and the LM. The baseline reaches 8.09\% WER, against 6.32\% for the authors' released predictions. \textbf{(2) An analysis of LM training-text overlap.} We measure how many evaluation sentences the published LM's corpus contains and how much this changes WER. \textbf{(3) LLM decoding (Experiment 2).} We compare rescoring across nine GPT-2 and OPT sizes with LoRA-based generative correction on the same candidate lists. Rescoring generally improved with model size, but with diminishing and non-monotonic returns; LoRA generation showed no consistent gains from scaling. \textbf{(4) LM-override metrics.} We measure separately how much a decoder changes the neural network's phoneme output and whether each change helps or hurts. All four Experiment~1 decoders change about 8.5\% of the phonemes, but stronger LMs change them in the right direction far more often, and on random word sequences their errors read as more natural English than what the participant attempted. \textbf{(5) Simulated posteriors (Experiment 3).} We build a simulator that turns true phoneme sequences into posteriors shaped like the RNN's, at the RNN's error rate. Matching the error rate alone doubles WER; also matching how close the correct phoneme stays and where errors fall brings the simulated WER within 1.7 points of the real one and reproduces the ranking of four decoders. \textbf{(6) Electrode degradation (Experiment 4).} We remove electrodes from the real recordings at test time and tune the LM weight separately at every damage level. The LM removes a steady 30 WER points until phoneme error passes about 20\%, then its contribution collapses; the best weight barely moves, and the network stays confident as it fails. GPT-2 rescoring helps on average but makes random word sequences worse at every damage level, the clearest sign of LM override we found.
 
 \section{Problem Formulation}
 \label{sec:problem}
@@ -82,7 +82,11 @@ where $\lambda$ sets how much the LM is trusted relative to the neural evidence.
 \hat{w} = \arg\max_{w \in \mathcal{N}(P)} \; a\, s_{\text{neural}}(P, w) + b\, s_{\text{n-gram}}(w) + c\, s_{\text{LLM}}(w),
 \label{eq:rescore}
 \end{equation}
-where each $s$ is a log-probability and $a$, $b$, $c$ are fixed weights. \fillin{Ivan}{if Experiment 2 includes generative correction or different weights, define it here.}
+where each $s$ is a log-probability and $a$, $b$, $c$ are fixed weights. For rescoring we use the published weights $a=0.325$, $b=0.45$, and $c=0.55$ without tuning. Generative correction uses a separate path: a LoRA-adapted model receives the top 20 candidates and their acoustic and n-gram scores, then generates a transcript,
+\begin{equation}
+\hat{w}_{\mathrm{gen}} = G_{\phi}\!\left(\operatorname{prompt}\!\left(\mathcal{N}_{20}(P), s_{\mathrm{neural}}, s_{\mathrm{n\text{-}gram}}\right)\right),
+\end{equation}
+where $G_{\phi}$ is the adapted language model. Unlike rescoring, this output need not be one of the original candidates.
 
 The three research questions change what the decoder receives: real RNN output $f(x)$ (Q1), simulated output $\tilde{P}$ built from the correct phonemes without using the RNN (Q2), and RNN output $f(\tilde{x})$ on artificially degraded recordings $\tilde{x}$ (Q3).
 
@@ -130,7 +134,9 @@ The metrics are implemented in \texttt{b2t/override.py} and enabled with \texttt
 
 \subsection{Experiment 2: LLM decoding}
 \label{sec:exp2-method}
-\fillin{Ivan}{what you did (models and sizes, rescoring, LoRA data and training, any generative correction), why these methods suit the task, and obstacles you met. Write it in the past tense. Your midterm paragraph is in \texttt{midterm/midterm.tex}, Section 3.4.}
+We compared GPT-2 (124M, 355M, 774M, and 1.5B parameters) and OPT (125M, 350M, 1.3B, 2.7B, and 6.7B) using two ways to incorporate an LLM. For rescoring, each pretrained model scored the existing clean 3-gram WFST candidates; we recombined its score with the acoustic and n-gram scores using weights 0.325, 0.45, and 0.55, respectively. This isolates the effect of the second-pass model while leaving candidate generation unchanged.
+
+For generative error correction, we prepared N-best lists from the labeled training split using the frozen RNN and clean 3-gram decoder. Each training prompt contained the top 20 hypotheses and their acoustic and n-gram scores, and the target was the reference transcript. We held out 10\% of training records for development, grouping by normalized reference transcript to prevent duplicates crossing the split. Each model was adapted with LoRA (rank 8, $\alpha=16$, dropout 0.05), learning rate $2\times10^{-4}$, per-device batch size 1 with 8 gradient-accumulation steps, and 3 epochs; the checkpoint with the lowest development loss was retained. At validation time, generation was deterministic. The fixed candidate list made rescoring and generation directly comparable, while limiting prompts to 20 candidates and adapting only low-rank weights kept the experiment within available memory.
 
 \subsection{Experiment 3: simulated posteriors}
 \label{sec:exp3-method}
@@ -182,7 +188,7 @@ Pretrained RNN & Session-specific input layer (512 units), 5 GRU layers with 768
 WFST search & 125k-word vocabulary, neural score scale 0.325, blank penalty 90, up to 100 candidates. \\
 3-gram LM & 95M training words, entropy pruning at $10^{-8}$; 125k unigrams, 5.56M bigrams, 6.64M trigrams. \\
 OPT rescoring & OPT-6.7B, 8-bit weights, LLM score weight 0.55. \\
-Experiment 2 models & \fillin{Ivan}{models, LoRA rank, learning rate, batch size, epochs, model selection} \\
+Experiment 2 models & GPT-2 (124M, 355M, 774M, 1.5B) and OPT (125M, 350M, 1.3B, 2.7B, 6.7B). LoRA: rank 8, $\alpha=16$, dropout 0.05; learning rate $2\times10^{-4}$; batch size 1 with 8 gradient-accumulation steps (effective batch 8); 3 epochs. Train on 7,260 official-train N-best records; hold out 812 records for development, grouped by normalized reference (seed 42). Select each model's checkpoint by lowest development loss; compare all nine model sizes, using validation only for final evaluation. \\
 Experiment 3 simulator & Target PER 10.178\% (bisection, 30 steps). Scale $\theta$: (a) 0.1325, (b) 1.4506, \texttt{a\_rc} 0.1439, \texttt{b\_rc} 1.5521, \texttt{c\_rc} 1.0822. Gamma shape 1.0 for (a) and (b), 0.7 for (c). Confusion smoothing 0.1 per pair. Seed 0 for every file; one file per version. \\
 Experiment 4 damage and decoding & Electrodes affected 8, 16, 32, 64, 96, 128, 192 of 256; random sets from seeds 0--2 (same sets for dead and noisy), clustered from each of the 4 arrays; noisy: $\alpha = 0.3$, $\sigma = 0.5$, noise seed $+10{,}000$. Decoder: flashlight-text lexicon beam search, beam 50, beam threshold 25; LM weight $\{0, 0.5, 1, 1.5, 2, 3, 4, 6\}$ $\times$ word bonus $\{-1, 0, 1, 2\}$, 2-fold selection. GPT-2 small: 10-best from 3-gram weight 4, beam 100; $\alpha \in [0, 3]$, $\beta \in [0, 4]$, 2-fold. CE and CTC retraining: upstream recipe, 120,000 batches, random trimming off. \\
 \bottomrule
@@ -199,11 +205,11 @@ Experiment 4 damage and decoding & Electrodes affected 8, 16, 32, 64, 96, 128, 1
 \small
 \caption{The Brain-to-Text '25 data. Duration is the mean length of a trial's recording.}
 \label{tab:data}
-\begin{tabular}{@{}lcccl@{}}
+\begin{tabular}{@{}lcccp{6.5cm}@{}}
 \toprule
 Split & Sentences & Sessions & Duration (s) & Use in this project \\
 \midrule
-Train & 8,072 & 45 & 17.5 & Training of the pretrained RNN (by its authors) \\
+Train & 8,072 & 45 & 17.5 & Pretrained RNN training (by its authors); Experiment 2 LoRA training from train-split N-best lists \\
 Validation & 1,426 & 41 & 18.4 & All reported results \\
 Test & 1,450 & 41 & 18.3 & Not used (no public labels) \\
 \bottomrule
@@ -212,7 +218,7 @@ Test & 1,450 & 41 & 18.3 & Not used (no public labels) \\
 
 \textbf{LM text.} We stream the full OpenWebText2 corpus\footnote{\url{https://huggingface.co/datasets/segyges/OpenWebText2}} (17.1M documents, 29\,GB compressed) once, normalize every document, write a seeded 1\% sample of documents, and record how often each validation sentence occurs anywhere in the corpus. Overlap by source: 80/80 OpenWebText2, 44/45 Harvard, 239/1,037 Switchboard (mostly short lines such as ``of course''), 26/225 frequent-word, 0/39 random.
 
-\textbf{Released artifacts.} The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} Experiment~4 also uses the train split, only for the exploratory CE and CTC retraining; its damage summaries are in \texttt{results/exp4/}. \fillin{All}{if your experiment used the train split or other data, say so here and in Table~\ref{tab:data}, with a link.}
+\textbf{Released artifacts.} The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} Experiment~2 also uses the labeled train split from the Dryad release cited above: we generated N-best lists locally for LoRA training and held out 812 of the 8,072 trials for development. No test examples were used, and the train-split N-best lists and LoRA adapters are not included in the linked baseline artifact. Experiment~4 also uses the train split, only for the exploratory CE and CTC retraining; its damage summaries are in \texttt{results/exp4/}.
 
 \subsection{Experiment 1: n-gram baselines}
 \label{sec:exp1}
@@ -302,7 +308,29 @@ Uniform 1-gram & 40.06 & 8.58 & 21.0 & 43.1 & 44.3 & 44.0 & $+0.52$ {\scriptsize
 
 \subsection{Experiment 2: LLM decoding}
 \label{sec:exp2}
-\fillin{Ivan}{results table or figure (compare with 10.77\% WER for the 3-gram alone and 8.09\% for the baseline), analysis, and the answer to your part of Q1. Guideline options: overall performance, comparison with baselines, ablation, parameter sensitivity such as model size or LLM weight, and examples in the appendix. Include the override metrics if possible (\texttt{evaluate.py -{}-override}).}
+Table~\ref{tab:exp2-overall} summarizes aggregate WER for the nine models on the same 1,426 validation trials; Appendix Table~\ref{tab:exp2} gives the WER by sentence source. Every pretrained model improved on the 3-gram-only WER of 10.77\% when used for rescoring; OPT-6.7B reached 8.09\%, matching the shared baseline. Rescoring generally improved with model size, but the gains were small and not strictly monotonic: GPT-2 fell from 9.21\% WER at 124M to 8.54\% at 1.5B, while OPT changed from 8.30\% at 125M to 8.09\% at 6.7B and was nearly flat above 1.3B. LoRA generation was less accurate than corresponding rescoring for every model; its best WER was 9.90\% with OPT-2.7B, slightly better than OPT-6.7B at 9.95\%, so generation did not show a consistent improvement with size. On this dataset and with these settings, selecting among fixed candidates was more reliable than generating a new transcript.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Experiment 2 aggregate WER on the validation split (1,426 trials). Rescoring and LoRA generation use the same clean 3-gram N-best input. Reference WERs are 10.77\% for the 3-gram alone and 8.09\% for the shared 3-gram + OPT-6.7B baseline.}
+\label{tab:exp2-overall}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Base model & Rescoring WER (\%) & LoRA generation WER (\%) \\
+\midrule
+GPT-2 (124M) & 9.21 & 11.37 \\
+GPT-2 medium (355M) & 8.88 & 10.62 \\
+GPT-2 large (774M) & 8.78 & 11.09 \\
+GPT-2 XL (1.5B) & 8.54 & 11.69 \\
+OPT (125M) & 8.30 & 10.88 \\
+OPT (350M) & 8.47 & 11.33 \\
+OPT (1.3B) & 8.16 & 9.93 \\
+OPT (2.7B) & 8.16 & \textbf{9.90} \\
+OPT (6.7B) & \textbf{8.09} & 9.95 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Experiment 3: simulated posteriors}
 \label{sec:exp3}
@@ -500,9 +528,9 @@ Dead & 3-gram & + GPT-2 & Best of 10 & Changed & Helped & Hurt & 3-gram & + GPT-
 \label{sec:conclusion}
 \textbf{Task and approach.} We studied the second stage of a speech brain-computer interface, which turns phoneme probabilities decoded from neural activity into text. The main difficulty is balance: the neural evidence is noisy, so a strong LM is needed, but a strong LM can also replace what the user attempted with something more common. We built a shared, reproducible pipeline around a public dataset and a fixed pretrained RNN, and used it to compare LM decoders (Q1), simulated decoder errors (Q2) and degraded recordings (Q3).
 
-\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. \fillin{Ivan}{main finding of Experiment 2 and the answer to Q1.} Our override metrics show that stronger LMs do not change the RNN's output more, but change it in the right direction more often (hurt rate 43\% with the uniform 1-gram, 7\% with the baseline), and that their errors on random word sequences are more fluent than what the participant attempted. For Q2, simulated phoneme errors can partly stand in for real decoder output: matching the RNN's error rate alone doubles WER, but also matching how close the correct phoneme stays and where errors fall brings the simulation within 1.7 points of the real WER and reproduces the ranking of four decoders. It does not predict absolute WER or small gains. For Q3, the LM's contribution does not grow as electrodes fail: an n-gram LM removes a steady 30 WER points until phoneme error reaches about 20\%, then its gain collapses (12.7 points with three quarters of the electrodes dead), and the best LM weight barely moves because the network stays confident while it grows wrong. GPT-2 rescoring still helps on average, but as channels die it changes more sentences and improves fewer, and it makes random word sequences worse at every damage level.
+\textbf{Findings.} LM strength has the largest effect on accuracy: with the same neural evidence, WER falls from 40.06\% with a uniform 1-gram to 10.77\% with a 3-gram and 8.09\% with OPT-6.7B rescoring. Most of the remaining error is in choosing among candidates rather than finding them, since the best candidates on the list would give 3.62\%. Overlap between the evaluation sentences and the LM's training text lowers WER by 0.4 points, so LM comparisons on this dataset should control for it. Experiment~2 favored rescoring over generative correction: rescoring WER generally improved as model size increased, with diminishing returns and some non-monotonic steps (8.09\% for OPT-6.7B); LoRA generation peaked at 9.90\% for OPT-2.7B and did not improve further at 6.7B. Our override metrics show that stronger LMs do not change the RNN's output more, but change it in the right direction more often (hurt rate 43\% with the uniform 1-gram, 7\% with the baseline), and that their errors on random word sequences are more fluent than what the participant attempted. For Q2, simulated phoneme errors can partly stand in for real decoder output: matching the RNN's error rate alone doubles WER, but also matching how close the correct phoneme stays and where errors fall brings the simulation within 1.7 points of the real WER and reproduces the ranking of four decoders. It does not predict absolute WER or small gains. For Q3, the LM's contribution does not grow as electrodes fail: an n-gram LM removes a steady 30 WER points until phoneme error reaches about 20\%, then its gain collapses (12.7 points with three quarters of the electrodes dead), and the best LM weight barely moves because the network stays confident while it grows wrong. GPT-2 rescoring still helps on average, but as channels die it changes more sentences and improves fewer, and it makes random word sequences worse at every damage level.
 
-\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. Experiment~4's damage is not calibrated against real late sessions, its LM sweep uses a weaker decoder than the shared pipeline, and its entropy measure includes blank frames; calibrating the damage, measuring confidence on phoneme frames, and testing the retrained CE decoder under damage are the natural next steps. \fillin{All}{one sentence each on limitations and possible improvements of your experiment.}
+\textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. Experiment~2 was limited by GPU memory: we could test GPT-2 only up to XL (1.5B) and OPT up to 6.7B, whose fp16 weights require about 13.4\,GB on a GPU near our roughly 16\,GB limit. Prompt and compute limits also meant generative correction used only the top 20 candidates from each up-to-100-best list, rather than the full list. Larger-memory hardware would allow testing larger models and the complete list; repeated seeds, prompt variants, and labeled data from additional participants would test whether the rescoring advantage generalizes. Future work should also evaluate other model families, such as Qwen, Llama, and Gemma, to test whether these scaling trends generalize beyond GPT-2 and OPT. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. Experiment~4's damage is not calibrated against real late sessions, its LM sweep uses a weaker decoder than the shared pipeline, and its entropy measure includes blank frames; calibrating the damage, measuring confidence on phoneme frames, and testing the retrained CE decoder under damage are the natural next steps.
 
 \textbf{What we learned.} \fillin{All}{agree on two or three sentences once the results are in.}
 
@@ -516,7 +544,7 @@ Member & Role & Contributions \\
 Charlie & Repository, data pipelines, baselines (Exp.\ 1) & Team repository and conventions; shared \texttt{b2t} package (data loading, RNN inference, WFST/OPT decoding, metrics); reproduction of the pretrained RNN's PER; proxy 3-gram LM pipeline with clean and as-is variants; LM-corpus overlap analysis; all Experiment 1 decodes, results and analysis; public Hugging Face artifacts; pipeline walkthrough notebook; structure and shared sections of the reports and presentation. \\
 Kenny & LM-override metrics; simulated posteriors (Exp.\ 3) & Override metrics and their evaluation option (\path{b2t/override.py}, \texttt{evaluate.py -{}-override}); validation of the sentence-to-phoneme conversion, and override results for the Experiment 1 decoders. Experiment 3: analysis of the real RNN output and its errors; posterior simulator (\texttt{b2t/simulate.py}) with three variants, calibration and the recoverable and clustered fixes; Colab decoding notebooks; scoring and analysis of all simulated decodes; Experiment 3 figures and sections of the reports and presentation. \\
 Smit & Simulated electrode degradation (Exp.\ 4) & Damage model with tests; test-time sweeps of zeroed and noisy electrodes, random and per-array, on the validation split (70 conditions); PER and entropy scoring; LM-weight sweeps with 3-gram and 5-gram LMs on every random-damage run, with 2-fold tuning; GPT-2 rescoring under damage; forced alignment and retraining of matched CE and CTC decoders on the Jarvis cluster; Experiment 4 sections of the reports and presentation. \\
-Ivan & Model Re-scoring and LoRA fine tuning (Exp.\ 2) & Initial testing and setup with running LLM's to re-score baseline non opt 3-gram model to measure performance and adding LoRA requirements to enviroment and gauging its performance \fillin{Ivan}{update}\\
+Ivan & Model rescoring and LoRA fine-tuning (Exp.\ 2) & Implemented the LLM rescoring and LoRA fine-tuning/generation workflow; prepared train-split N-best data, ran and evaluated the GPT-2/OPT model sweep, analyzed the WER comparison between rescoring and generative correction, and wrote the Experiment 2 report sections. \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -555,7 +583,52 @@ coming sun york favorite food. & coming son york favorite food & coming soon you
 \end{table}
 
 \section{Additional material for Experiments 2--4}
-\fillin{Ivan}{example outputs, screenshots or extra tables, or delete.}
+\subsection{Experiment 2: WER by model family}
+\label{app:exp2-wer}
+\begin{table}[h]
+\centering
+\small
+\caption{Experiment 2 WER (\%) by model and sentence source on the validation split. Overall $n=1{,}426$; source counts are in the column headings. Both strategies use the same clean 3-gram N-best input. Reference WERs are 10.77\% for the 3-gram alone and 8.09\% for the shared 3-gram + OPT-6.7B baseline.}
+\label{tab:exp2}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Model & Overall & Freq.\ words & Switchboard & OpenWebText2 & Harvard & Random \\
+ & (1,426) & (225) & (1,037) & (80) & (45) & (39) \\
+\midrule
+\multicolumn{7}{l}{\textbf{N-best rescoring}} \\
+\addlinespace
+\multicolumn{7}{l}{\emph{GPT-2}} \\
+GPT-2 (124M) & 9.21 & 2.58 & 8.66 & 11.72 & 25.56 & 40.50 \\
+GPT-2 medium (355M) & 8.88 & 2.71 & 8.24 & 11.58 & 24.72 & 40.00 \\
+GPT-2 large (774M) & 8.78 & 2.90 & 8.18 & 10.88 & 23.61 & 40.00 \\
+GPT-2 XL (1.5B) & 8.54 & 2.26 & 7.98 & 11.30 & 22.50 & 41.00 \\
+\midrule
+\multicolumn{7}{l}{\emph{OPT}} \\
+OPT (125M) & 8.30 & 2.39 & 7.62 & 10.31 & 24.17 & 41.00 \\
+OPT (350M) & 8.47 & 2.45 & 7.77 & 10.73 & 23.89 & 42.50 \\
+OPT (1.3B) & 8.16 & 2.52 & 7.51 & 9.89 & 21.39 & 43.50 \\
+OPT (2.7B) & 8.16 & 2.45 & 7.53 & 9.75 & 21.67 & 43.50 \\
+OPT (6.7B) & 8.09 & 2.39 & 7.47 & 10.03 & 21.94 & 41.00 \\
+\midrule
+\multicolumn{7}{l}{\textbf{LoRA-generated correction}} \\
+\addlinespace
+\multicolumn{7}{l}{\emph{GPT-2}} \\
+GPT-2 (124M) & 11.37 & 3.68 & 10.58 & 15.54 & 30.00 & 49.00 \\
+GPT-2 medium (355M) & 10.62 & 3.16 & 10.06 & 14.12 & 29.17 & 41.00 \\
+GPT-2 large (774M) & 11.09 & 3.48 & 10.34 & 15.54 & 28.33 & 48.00 \\
+GPT-2 XL (1.5B) & 11.69 & 3.48 & 9.91 & 23.87 & 28.06 & 61.50 \\
+\midrule
+\multicolumn{7}{l}{\emph{OPT}} \\
+OPT (125M) & 10.88 & 3.68 & 10.16 & 15.11 & 30.00 & 41.50 \\
+OPT (350M) & 11.33 & 4.65 & 10.55 & 14.83 & 29.44 & 44.00 \\
+OPT (1.3B) & 9.93 & 2.65 & 9.30 & 13.56 & 27.50 & 43.00 \\
+OPT (2.7B) & 9.90 & 2.71 & 9.33 & 13.14 & 28.33 & 40.00 \\
+OPT (6.7B) & 9.95 & 2.84 & 9.43 & 12.99 & 27.50 & 40.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \subsection{Experiment 3: WER by sentence source}
 \label{app:exp3}
 Table~\ref{tab:exp3corpus} breaks the 3-gram WER of the two closest simulations down by sentence source. Both match the real WER on frequent-word sentences, the effect of clustering, and both are too easy on Switchboard and Harvard sentences.
