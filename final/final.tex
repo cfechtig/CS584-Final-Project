@@ -23,7 +23,7 @@
 % - Build: conda activate b2txt25; cd final; tectonic final.tex
 % - \showfillinsfalse hides the open slots for a read-through.
 % ---------------------------------------------------------------------------
-\newif\ifshowfillins \showfillinstrue
+\newif\ifshowfillins \showfillinsfalse
 \newcommand{\fillin}[2]{\ifshowfillins\leavevmode{\color{red}\textbf{[#1 to fill:} #2\textbf{]}}\fi}
 
 \title{Phoneme-to-Text Decoding for Intracortical Speech Brain Computer Interfaces}
@@ -532,7 +532,7 @@ Dead & 3-gram & + GPT-2 & Best of 10 & Changed & Helped & Hurt & 3-gram & + GPT-
 
 \textbf{Limitations and future work.} All results come from one participant and the validation split, and the random word sequences that best isolate LM override number only 39. Our LM is trained on 1\% of the paper's corpus; a larger sample or a 5-gram should close part of the gap to the published system, at the cost of memory. Experiment~2 was limited by GPU memory: we could test GPT-2 only up to XL (1.5B) and OPT up to 6.7B, whose fp16 weights require about 13.4\,GB on a GPU near our roughly 16\,GB limit. Prompt and compute limits also meant generative correction used only the top 20 candidates from each up-to-100-best list, rather than the full list. Larger-memory hardware would allow testing larger models and the complete list; repeated seeds, prompt variants, and labeled data from additional participants would test whether the rescoring advantage generalizes. Future work should also evaluate other model families, such as Qwen, Llama, and Gemma, to test whether these scaling trends generalize beyond GPT-2 and OPT. The simulator's statistics come from the same validation split it is evaluated on (aggregates only), each version uses one seed, and its fixes were designed after the first results; stronger competing classes on swapped frames and confidence that varies with trial difficulty are the next steps to make it harder for the 3-gram in the right way. Experiment~4's damage is not calibrated against real late sessions, its LM sweep uses a weaker decoder than the shared pipeline, and its entropy measure includes blank frames; calibrating the damage, measuring confidence on phoneme frames, and testing the retrained CE decoder under damage are the natural next steps.
 
-\textbf{What we learned.} \fillin{All}{agree on two or three sentences once the results are in.}
+\textbf{What we learned.} Just looking at WER can hide what a decoder is actually doing: two systems with similar error rates can differ in how often they overrule the neural evidence and in whether their mistakes look like plausible English, so we found it necessary to measure both. Holding everything fixed except one component (the LM, the source of the posteriors, or the state of the electrodes) was what made results from four separate experiments comparable. Finally, small details of the setup, such as which sentences the LM was trained on, moved WER by amounts similar to the differences between methods, so they have to be controlled and reported.
 
 \section{Project Management}
 \begin{center}
