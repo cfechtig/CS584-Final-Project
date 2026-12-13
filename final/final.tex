@@ -29,7 +29,8 @@
 \title{Phoneme-to-Text Decoding for Intracortical Speech Brain Computer Interfaces}
 \author{%
   Charlie Fechtig \quad Kenneth Mason \quad Smit Desai \quad Ivan Nilsen \\
-  CS 584: Natural Language Processing
+  CS 584: Natural Language Processing \\
+  Code and results: \url{https://github.com/cfechtig/CS584-Final-Project}
 }
 \begin{document}
 \maketitle
@@ -218,7 +219,7 @@ Test & 1,450 & 41 & 18.3 & Not used (no public labels) \\
 
 \textbf{LM text.} We stream the full OpenWebText2 corpus\footnote{\url{https://huggingface.co/datasets/segyges/OpenWebText2}} (17.1M documents, 29\,GB compressed) once, normalize every document, write a seeded 1\% sample of documents, and record how often each validation sentence occurs anywhere in the corpus. Overlap by source: 80/80 OpenWebText2, 44/45 Harvard, 239/1,037 Switchboard (mostly short lines such as ``of course''), 26/225 frequent-word, 0/39 random.
 
-\textbf{Released artifacts.} The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} Experiment~2 also uses the labeled train split from the Dryad release cited above: we generated N-best lists locally for LoRA training and held out 812 of the 8,072 trials for development. No test examples were used, and the train-split N-best lists and LoRA adapters are not included in the linked baseline artifact. Experiment~4 also uses the train split, only for the exploratory CE and CTC retraining; its damage summaries are in \texttt{results/exp4/}.
+\textbf{Released artifacts.} All code, configurations and result files for the four experiments are at \url{https://github.com/cfechtig/CS584-Final-Project}. The RNN output for the validation split, all Experiment~1 $N$-best lists and the baseline LM are public.\footnote{\url{https://huggingface.co/datasets/chafec/cs584-b2t-baseline}} Experiment~2 also uses the labeled train split from the Dryad release cited above: we generated N-best lists locally for LoRA training and held out 812 of the 8,072 trials for development. No test examples were used, and the train-split N-best lists and LoRA adapters are not included in the linked baseline artifact. Experiment~4 also uses the train split, only for the exploratory CE and CTC retraining; its damage summaries are in \texttt{results/exp4/}.
 
 \subsection{Experiment 1: n-gram baselines}
 \label{sec:exp1}
